@@ -48,7 +48,7 @@ export default function Settings() {
           Settings
         </h1>
         <p className="text-xl text-muted-foreground">
-          Customize Tech Tutor to work best for you.
+          Customize TechTutor to work best for you.
         </p>
       </div>
 
@@ -215,7 +215,7 @@ export default function Settings() {
                 <AlertDialogHeader>
                   <AlertDialogTitle className="text-2xl font-serif">Are you completely sure?</AlertDialogTitle>
                   <AlertDialogDescription className="text-lg leading-relaxed">
-                    This will permanently delete all your past conversations with Tech Tutor. You won't be able to read them again later.
+                    This will permanently delete all your past conversations with TechTutor. You won't be able to read them again later.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter className="mt-6">

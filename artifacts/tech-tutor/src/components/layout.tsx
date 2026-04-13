@@ -25,7 +25,7 @@ export default function Layout({ children }: LayoutProps) {
           <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-serif text-xl font-bold">
             T
           </div>
-          <span className="font-serif text-2xl font-bold text-primary">Tech Tutor</span>
+          <span className="font-serif text-2xl font-bold text-primary">TechTutor</span>
         </div>
 
         <nav className="flex-1 space-y-2">
@@ -60,7 +60,7 @@ export default function Layout({ children }: LayoutProps) {
             <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-serif font-bold">
               T
             </div>
-            <span className="font-serif text-xl font-bold text-primary">Tech Tutor</span>
+            <span className="font-serif text-xl font-bold text-primary">TechTutor</span>
           </div>
         </header>
 

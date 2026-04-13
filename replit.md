@@ -19,7 +19,7 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 
 ## Applications
 
-### Tech Tutor (artifacts/tech-tutor)
+### TechTutor (artifacts/tech-tutor)
 AI-powered technology help companion for older adults and non-technical users. Features:
 - **Ask for Help**: AI chat with streaming SSE responses, step-by-step guidance
 - **FAQ Topics**: Pre-built guides for common tasks (Wi-Fi, Email, Zoom, Printing, etc.)

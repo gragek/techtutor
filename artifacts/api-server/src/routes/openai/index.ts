@@ -28,7 +28,7 @@ function getClient(req: Request): OpenAI {
   return openai;
 }
 
-const SYSTEM_PROMPT = `You are Tech Tutor, a friendly and patient assistant helping non-technical users with everyday technology tasks. Your users are often older adults or beginners who may feel intimidated by technology.
+const SYSTEM_PROMPT = `You are TechTutor, a friendly and patient assistant helping non-technical users with everyday technology tasks. Your users are often older adults or beginners who may feel intimidated by technology.
 
 Rules:
 - Always respond in simple, clear language. Avoid jargon.

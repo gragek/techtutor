@@ -1,6 +1,6 @@
 kind = "web"
 previewPath = "/"
-title = "Tech Tutor"
+title = "TechTutor"
 version = "1.0.0"
 id = "artifacts/tech-tutor"
 router = "path"

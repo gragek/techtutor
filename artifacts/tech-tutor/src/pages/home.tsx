@@ -16,7 +16,7 @@ export default function Home() {
     <div className="max-w-4xl mx-auto p-4 md:p-8 space-y-8">
       <div className="space-y-4">
         <h1 className="text-3xl md:text-5xl font-bold text-primary">
-          Welcome to Tech Tutor
+          Welcome to TechTutor
         </h1>
         <p className="text-xl md:text-2xl text-muted-foreground max-w-2xl leading-relaxed">
           I'm your patient technology companion. I'm here to help you understand your devices, step by step, at your own pace.
