@@ -1,8 +1,10 @@
 import { Router, type IRouter } from "express";
+import type { Request } from "express";
 import { eq, desc } from "drizzle-orm";
 import { db, conversations, messages } from "@workspace/db";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { textToSpeech } from "@workspace/integrations-openai-ai-server/audio";
+import OpenAI from "openai";
 import {
   CreateOpenaiConversationBody,
   GetOpenaiConversationParams,
@@ -13,6 +15,18 @@ import {
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
+
+function getClient(req: Request): OpenAI {
+  const customKey = req.headers["x-custom-api-key"];
+  if (customKey && typeof customKey === "string") {
+    const trimmed = customKey.trim();
+    if (trimmed.length < 10) {
+      throw new Error("Invalid API key");
+    }
+    return new OpenAI({ apiKey: trimmed });
+  }
+  return openai;
+}
 
 const SYSTEM_PROMPT = `You are Tech Tutor, a friendly and patient assistant helping non-technical users with everyday technology tasks. Your users are often older adults or beginners who may feel intimidated by technology.
 
@@ -165,8 +179,9 @@ router.post("/openai/conversations/:id/messages", async (req, res): Promise<void
 
   let fullResponse = "";
 
-  const stream = await openai.chat.completions.create({
-    model: "gpt-5.2",
+  const client = getClient(req);
+  const stream = await client.chat.completions.create({
+    model: "gpt-4o",
     max_completion_tokens: 8192,
     messages: chatMessages,
     stream: true,
@@ -194,6 +209,21 @@ router.post("/openai/tts", async (req, res): Promise<void> => {
   const { text } = req.body;
   if (!text || typeof text !== "string") {
     res.status(400).json({ error: "text is required" });
+    return;
+  }
+
+  const customKey = req.headers["x-custom-api-key"];
+  if (customKey && typeof customKey === "string") {
+    const customClient = new OpenAI({ apiKey: customKey });
+    const mp3 = await customClient.audio.speech.create({
+      model: "tts-1",
+      voice: "nova",
+      input: text,
+    });
+    const buffer = Buffer.from(await mp3.arrayBuffer());
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Length", buffer.length.toString());
+    res.send(buffer);
     return;
   }
 

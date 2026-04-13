@@ -3,11 +3,15 @@ import { useState, useEffect } from "react";
 type Settings = {
   fontSize: "normal" | "large" | "extra-large";
   ttsEnabled: boolean;
+  developerMode: boolean;
+  customApiKey: string;
 };
 
 const defaultSettings: Settings = {
   fontSize: "large",
   ttsEnabled: true,
+  developerMode: false,
+  customApiKey: "",
 };
 
 let currentSettings: Settings = { ...defaultSettings };
@@ -63,6 +67,10 @@ export function useSettingsStore() {
     fontSize: settings.fontSize,
     setFontSize: (fontSize: "normal" | "large" | "extra-large") => setSettings({ fontSize }),
     ttsEnabled: settings.ttsEnabled,
-    setTtsEnabled: (ttsEnabled: boolean) => setSettings({ ttsEnabled })
+    setTtsEnabled: (ttsEnabled: boolean) => setSettings({ ttsEnabled }),
+    developerMode: settings.developerMode,
+    setDeveloperMode: (developerMode: boolean) => setSettings({ developerMode }),
+    customApiKey: settings.customApiKey,
+    setCustomApiKey: (customApiKey: string) => setSettings({ customApiKey }),
   };
 }

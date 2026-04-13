@@ -1,10 +1,12 @@
+import { useState } from "react";
 import { useSettingsStore } from "@/lib/settings-store";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Button } from "@/components/ui/button";
-import { Volume2, Type, Trash2, CheckCircle2 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Volume2, Type, Trash2, Code2, Eye, EyeOff } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
@@ -21,7 +23,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getListOpenaiConversationsQueryKey } from "@workspace/api-client-react";
 
 export default function Settings() {
-  const { fontSize, setFontSize, ttsEnabled, setTtsEnabled } = useSettingsStore();
+  const { fontSize, setFontSize, ttsEnabled, setTtsEnabled, developerMode, setDeveloperMode, customApiKey, setCustomApiKey } = useSettingsStore();
+  const [showKey, setShowKey] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -120,6 +123,71 @@ export default function Settings() {
                 className="scale-125"
               />
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-4">
+            <div className="flex items-center gap-3">
+              <div className="bg-primary/10 p-2 rounded-lg text-primary">
+                <Code2 className="w-6 h-6" />
+              </div>
+              <div>
+                <CardTitle className="text-2xl font-serif">Developer Mode</CardTitle>
+                <CardDescription className="text-lg mt-1">Use your own OpenAI API key instead of the built-in one.</CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between border rounded-xl p-4">
+              <div className="space-y-1 pr-6">
+                <Label className="text-xl cursor-pointer" htmlFor="dev-toggle">Enable Developer Mode</Label>
+                <p className="text-muted-foreground text-lg">Uses your own OpenAI API key for requests</p>
+              </div>
+              <Switch
+                id="dev-toggle"
+                checked={developerMode}
+                onCheckedChange={setDeveloperMode}
+                className="scale-125"
+              />
+            </div>
+
+            {developerMode && (
+              <div className="border rounded-xl p-4 space-y-3">
+                <Label className="text-lg" htmlFor="api-key-input">OpenAI API Key</Label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Input
+                      id="api-key-input"
+                      type={showKey ? "text" : "password"}
+                      value={customApiKey}
+                      onChange={(e) => setCustomApiKey(e.target.value)}
+                      placeholder="sk-..."
+                      className="text-lg py-5 pr-12 rounded-xl"
+                      data-testid="input-api-key"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="absolute right-1 top-1/2 -translate-y-1/2"
+                      onClick={() => setShowKey(!showKey)}
+                    >
+                      {showKey ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </Button>
+                  </div>
+                </div>
+                <p className="text-muted-foreground">
+                  Your key is stored locally in your browser and never saved on our servers. It is sent to the backend, which then forwards requests to OpenAI on your behalf.
+                </p>
+                {customApiKey && (
+                  <div className="flex items-center gap-2 text-primary">
+                    <div className="w-2 h-2 rounded-full bg-primary" />
+                    <span className="text-lg">Key configured</span>
+                  </div>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 

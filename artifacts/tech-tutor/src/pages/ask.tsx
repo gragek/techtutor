@@ -29,7 +29,7 @@ export default function Ask() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { ttsEnabled } = useSettingsStore();
+  const { ttsEnabled, developerMode, customApiKey } = useSettingsStore();
   
   const conversationId = params?.id ? parseInt(params.id) : null;
   
@@ -162,12 +162,16 @@ export default function Ask() {
       setIsStreaming(true);
       setCurrentStreamMessage("");
 
-      // Start SSE stream for response
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (developerMode && customApiKey) {
+        headers["X-Custom-API-Key"] = customApiKey;
+      }
+
       const response = await fetch(`${import.meta.env.BASE_URL}api/openai/conversations/${activeConvId}/messages`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers,
         body: JSON.stringify({ content: userText })
       });
 
@@ -257,9 +261,14 @@ export default function Ask() {
     setPlayingAudioId(messageId);
     
     try {
+      const ttsHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (developerMode && customApiKey) {
+        ttsHeaders["X-Custom-API-Key"] = customApiKey;
+      }
+
       const response = await fetch(`${import.meta.env.BASE_URL}api/openai/tts`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: ttsHeaders,
         body: JSON.stringify({ text })
       });
       

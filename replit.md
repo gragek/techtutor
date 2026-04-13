@@ -26,7 +26,7 @@ AI-powered technology help companion for older adults and non-technical users. F
 - **Voice Input**: Browser SpeechRecognition API for hands-free questions
 - **Text-to-Speech**: OpenAI TTS (nova voice) for reading answers aloud
 - **Conversation History**: Persistent chat history with delete capability
-- **Settings**: Font size adjustment, TTS preferences
+- **Settings**: Font size adjustment, TTS preferences, developer mode (custom OpenAI API key)
 
 ### API Server (artifacts/api-server)
 Express 5 backend serving:
@@ -38,7 +38,7 @@ Express 5 backend serving:
 
 - `conversations` — Chat conversation records
 - `messages` — Individual messages within conversations
-- `faq_topics` — Pre-built FAQ help topics with step-by-step guides
+- `faq_topics` — Pre-built FAQ help topics with step-by-step guides (11 topics including Apple Wallet)
 
 ## Key Libraries
 
