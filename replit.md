@@ -15,6 +15,37 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **Validation**: Zod (`zod/v4`), `drizzle-zod`
 - **API codegen**: Orval (from OpenAPI spec)
 - **Build**: esbuild (CJS bundle)
+- **AI**: OpenAI via Replit AI Integrations (gpt-5.2 for chat, nova voice for TTS)
+
+## Applications
+
+### Tech Tutor (artifacts/tech-tutor)
+AI-powered technology help companion for older adults and non-technical users. Features:
+- **Ask for Help**: AI chat with streaming SSE responses, step-by-step guidance
+- **FAQ Topics**: Pre-built guides for common tasks (Wi-Fi, Email, Zoom, Printing, etc.)
+- **Voice Input**: Browser SpeechRecognition API for hands-free questions
+- **Text-to-Speech**: OpenAI TTS (nova voice) for reading answers aloud
+- **Conversation History**: Persistent chat history with delete capability
+- **Settings**: Font size adjustment, TTS preferences
+
+### API Server (artifacts/api-server)
+Express 5 backend serving:
+- `/api/openai/*` — Conversation and message CRUD, streaming AI chat, TTS endpoint
+- `/api/faq/*` — FAQ topic listing and detail
+- `/api/healthz` — Health check
+
+## Database Tables
+
+- `conversations` — Chat conversation records
+- `messages` — Individual messages within conversations
+- `faq_topics` — Pre-built FAQ help topics with step-by-step guides
+
+## Key Libraries
+
+- `@workspace/integrations-openai-ai-server` — OpenAI SDK client (chat, TTS, audio)
+- `@workspace/integrations-openai-ai-react` — React hooks for voice recording/playback
+- `@workspace/api-client-react` — Generated React Query hooks from OpenAPI spec
+- `@workspace/api-zod` — Generated Zod validation schemas from OpenAPI spec
 
 ## Key Commands
 

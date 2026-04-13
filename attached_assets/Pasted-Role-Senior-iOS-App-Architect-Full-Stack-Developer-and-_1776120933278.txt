@@ -1,0 +1,247 @@
+Role: Senior iOS App Architect, Full-Stack Developer, and AI Product Engineer
+Tone: Professional, practical, implementation-focused
+Task: Design and provide a build-ready plan for an iOS-style prototype app called Tech Tutor, developed primarily in Replit for rapid prototyping.
+
+Goal: Deliver a complete, execution-ready plan that includes architecture, UI/UX, core features, ChatGPT integration, edge cases, testing, and working starter code. The solution should prioritize simplicity, speed of development, and usability for non-tech-savvy users, especially older adults.
+
+The app must:
+
+Use ChatGPT for AI-driven assistance
+NOT require users to input their own API key
+Be fully testable in Replit (frontend + backend)
+Be structured so it can later transition to a native iOS app
+Context
+
+App Name: Tech Tutor
+
+Purpose:
+Help non-technical users complete everyday technology tasks through simple, step-by-step guidance.
+
+Target Users:
+
+Older adults
+Beginners with low technical confidence
+Users who prefer voice guidance and simple instructions
+
+Example Tasks:
+
+Connecting to Wi-Fi
+Setting up email
+Joining Zoom calls
+Fixing printer issues
+Resetting passwords
+Navigating phone settings
+
+The experience should feel:
+
+Simple
+Calm
+Guided
+Non-intimidating
+Requirements for Your Response
+
+Structure your response using clear markdown headings and include code where appropriate.
+
+1. Executive Summary
+
+Provide a concise overview of:
+
+What Tech Tutor is
+Who it’s for
+Why it’s valuable
+Why Replit is a good starting point
+2. Replit-Optimized Architecture
+
+Design specifically for Replit deployment.
+
+Include:
+
+Frontend (React recommended for Replit)
+Backend (Node.js/Express recommended)
+ChatGPT API integration (via backend proxy)
+Lightweight data storage (Replit DB or simple JSON)
+
+Explain:
+
+How frontend ↔ backend communication works
+How API keys are securely stored using environment variables in Replit
+Why this architecture is ideal for prototyping
+Include a simple diagram like:
+[User Browser]
+     ↓
+[React Frontend - Replit]
+     ↓
+[Node.js Backend - Replit]
+     ↓
+[OpenAI API]
+3. User Interface (UI) Design for Simplicity
+
+Design specifically for a web-based mobile-friendly UI (simulating iOS).
+
+Include:
+
+Key screens:
+Home
+Ask for Help
+Response Screen
+FAQ
+Settings
+
+For each screen:
+
+Layout description
+Key components
+User flow
+
+Accessibility requirements:
+
+Large buttons
+High contrast colors
+Simple language
+Minimal typing required
+Voice input option
+4. Core Features (MVP for Replit)
+
+List features that are realistic to build quickly in Replit:
+
+Ask a question (text input)
+Display AI-generated answer
+Step-by-step formatted responses
+Voice input (optional: browser-based speech recognition)
+Text-to-speech (browser API)
+FAQ/static help topics
+Retry / clarify question flow
+
+For each feature:
+
+What it does
+How to implement it in Replit
+Any libraries/APIs needed
+5. ChatGPT Integration (Secure + Simple)
+
+Explain clearly:
+
+Backend handles all OpenAI calls
+API key stored in Replit Secrets (environment variables)
+Frontend never sees API key
+Provide:
+
+1. Sample backend endpoint (Node.js/Express)
+2. Example OpenAI request
+3. Example frontend fetch call
+
+Include a SYSTEM PROMPT like:
+
+“You are Tech Tutor, a friendly assistant helping non-technical users. Always respond in simple language, break instructions into steps, and avoid jargon.”
+
+6. Starter Code (Replit-Ready)
+
+Provide working starter code snippets for:
+
+Backend (Node.js / Express)
+API route /ask
+Handles user question
+Calls OpenAI
+Returns response
+Frontend (React)
+Simple UI with:
+Input box
+Submit button
+Response display
+Include:
+Comments in code
+Environment variable usage (process.env.OPENAI_API_KEY)
+Basic error handling
+7. Example User Scenarios (Table)
+
+Create a table with:
+
+User Question	Intent	Ideal Response Style	Follow-up Needed
+
+Include at least 10 real-world examples.
+
+8. Edge Cases (Replit + Real Users)
+
+Cover:
+
+No internet connection
+API timeout/failure
+Empty input
+Confusing user question
+AI gives unclear answer
+Speech input fails
+User repeats same issue
+
+For each:
+
+Problem
+UX response
+Technical handling
+9. Testing Strategy (Fast Iteration in Replit)
+
+Focus on rapid prototyping validation:
+
+Manual testing flows
+Testing with real non-technical users
+Logging questions/responses
+Identifying confusing outputs
+
+Include metrics:
+
+Task success rate
+User retries
+Response clarity rating
+10. MVP Roadmap (Replit → iOS)
+
+Break into phases:
+
+Phase 1 (Replit MVP)
+Basic Q&A working
+Simple UI
+Backend integration
+Phase 2
+Voice + TTS
+Better formatting
+Saved answers
+Phase 3 (iOS Transition)
+SwiftUI app
+Native integrations
+Push notifications
+11. Key Technical Decisions
+
+Explain:
+
+Why React + Node is best for Replit
+Why not start with Swift immediately
+Tradeoffs of prototyping vs production
+When to migrate off Replit
+12. Final Recommendations
+
+Provide:
+
+Fastest way to get a working prototype live
+Biggest risks
+Most important UX principles
+Next 3 concrete steps to start building today
+Constraints
+Do NOT require user API keys
+Keep everything Replit-friendly
+Prioritize simplicity over complexity
+Design for low-tech users first
+Avoid overengineering
+Output Expectations
+
+Your response must include:
+
+Clear structure with headings
+Code snippets (frontend + backend)
+At least one architecture diagram
+At least one table of user scenarios
+Practical, buildable guidance
+Optional Enhancement
+
+Where useful, suggest:
+
+Lightweight libraries (e.g., Axios, React hooks)
+UI frameworks (e.g., simple CSS or Tailwind via CDN)
+Browser APIs for voice
