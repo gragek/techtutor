@@ -43,7 +43,7 @@ const MAX_TTS_CHARS = 4096;
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const MAX_VISION_IMAGES = 6;
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 const MAX_PDF_DOCUMENTS = 2;
 const MAX_PDF_BYTES = 2 * 1024 * 1024;
@@ -96,7 +96,7 @@ function validateAndNormalizeImages(raw: IncomingImage[] | undefined): MessageIm
     }
     const clean = img.data.replace(/\s/g, "");
     if (bytesFromBase64(clean) > MAX_IMAGE_BYTES) {
-      const err = new Error("Each image must be at most about 4MB");
+      const err = new Error("Each image must be at most about 3MB");
       (err as Error & { status?: number }).status = 400;
       throw err;
     }

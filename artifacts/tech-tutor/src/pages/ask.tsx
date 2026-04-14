@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 import { ChatMarkdown } from "@/components/chat-markdown";
 
 const MAX_IMAGES_PER_MESSAGE = 6;
-const MAX_IMAGE_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_IMAGE_FILE_BYTES = 3 * 1024 * 1024;
 const MAX_PDF_PER_MESSAGE = 2;
 const MAX_PDF_FILE_BYTES = 2 * 1024 * 1024;
 
@@ -260,7 +260,7 @@ export default function Ask() {
         if (f.size > MAX_IMAGE_FILE_BYTES) {
           toast({
             title: "Image too large",
-            description: `${f.name} must be under 2MB.`,
+            description: `${f.name} must be under 3MB.`,
             variant: "destructive",
           });
           continue;
