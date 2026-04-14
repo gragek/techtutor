@@ -87,7 +87,6 @@ function ImageBlock({
     );
   }
 
-  const isData = src.startsWith("data:");
   return (
     <img
       src={src}
@@ -95,7 +94,6 @@ function ImageBlock({
       title={title}
       loading="lazy"
       decoding="async"
-      referrerPolicy={isData ? undefined : "no-referrer"}
       className="max-w-full rounded-lg border shadow-sm h-auto my-2"
       onError={() => setBroken(true)}
     />

@@ -89,10 +89,16 @@ function mapApiAttachments(raw: unknown[] | null | undefined): Att[] | null {
         extractedText: String(o.extractedText ?? ""),
       };
     }
+    const data =
+      typeof o.data === "string" && o.data.length > 0 ? o.data : undefined;
+    const mediaType =
+      typeof o.mediaType === "string" && o.mediaType.length > 0
+        ? o.mediaType
+        : "image/jpeg";
     return {
       type: "image" as const,
-      mediaType: String(o.mediaType),
-      data: String(o.data),
+      mediaType,
+      data: data ?? "",
     };
   });
 }
