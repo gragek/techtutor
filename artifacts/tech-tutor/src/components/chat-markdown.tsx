@@ -18,6 +18,18 @@ type ChatMarkdownProps = {
 };
 
 /**
+ * CommonMark allows `![](<https://...>)` for URLs with spaces/special chars.
+ * defaultUrlTransform treats `<https` as the protocol and strips the whole URL.
+ */
+function unwrapAngleDelimitedUrl(url: string): string {
+  const t = url.trim();
+  if (t.startsWith("<") && t.endsWith(">") && t.length > 2) {
+    return t.slice(1, -1).trim();
+  }
+  return t;
+}
+
+/**
  * react-markdown strips unknown URL schemes; models often emit data:image base64.
  * Allow raster data URLs (not SVG — scriptable). Accept optional charset before ;base64,
  */
@@ -30,11 +42,11 @@ function isSafeRasterDataImageUrl(url: string): boolean {
 }
 
 const chatUrlTransform: UrlTransform = (url) => {
-  const trimmed = url.trim();
+  const trimmed = unwrapAngleDelimitedUrl(String(url ?? ""));
   if (isSafeRasterDataImageUrl(trimmed)) {
     return trimmed;
   }
-  return defaultUrlTransform(url);
+  return defaultUrlTransform(trimmed);
 };
 
 /** Single-line bare `https://….(png|jpg|…)` → markdown image so pasted links render as pictures. */
@@ -53,13 +65,28 @@ function promoteBareImageUrls(md: string): string {
     .join("\n");
 }
 
+/** `![](url "title")` — keep destination only for rewriting. */
+function stripImageDestinationTitle(destAndTitle: string): string {
+  const s = destAndTitle.trim();
+  const dq = s.match(/^(.+?)\s+("[^"]*")\s*$/);
+  if (dq) return dq[1].trim();
+  const sq = s.match(/^(.+?)\s+('[^']*')\s*$/);
+  if (sq) return sq[1].trim();
+  return s;
+}
+
 /** Models sometimes break image URLs across lines; commonmark treats that as not an image. */
 function normalizeMarkdownMedia(md: string): string {
   const withBare = promoteBareImageUrls(md);
   return withBare.replace(
     /!\[([^\]]*)\]\(\s*([\s\S]*?)\s*\)/g,
     (full, alt: string, url: string) => {
-      const cleaned = url.replace(/\s+/g, "").trim();
+      let inner = stripImageDestinationTitle(url);
+      inner = unwrapAngleDelimitedUrl(inner);
+      if (!inner) return full;
+      const cleaned = /^data:image\//i.test(inner)
+        ? inner.replace(/\s+/g, "").trim()
+        : inner.trim();
       if (!cleaned) return full;
       return `![${alt}](${cleaned})`;
     },
@@ -80,13 +107,20 @@ function ImageBlock({
   alt,
   title,
 }: {
-  src?: string | undefined;
+  src?: string | string[] | undefined;
   alt?: string | undefined;
   title?: string | undefined;
 }): ReactNode {
   const [broken, setBroken] = useState(false);
 
-  if (!src?.trim()) {
+  const srcString =
+    src == null
+      ? ""
+      : Array.isArray(src)
+        ? String(src[0] ?? "").trim()
+        : String(src).trim();
+
+  if (!srcString) {
     return (
       <span className="text-sm text-muted-foreground italic not-prose">
         (Image could not be displayed)
@@ -99,7 +133,7 @@ function ImageBlock({
       <span className="text-sm text-muted-foreground not-prose inline-block max-w-full rounded-lg border border-dashed px-3 py-2">
         Image failed to load.{" "}
         <a
-          href={src}
+          href={srcString}
           target="_blank"
           rel="noopener noreferrer"
           className="text-primary underline"
@@ -112,7 +146,7 @@ function ImageBlock({
 
   return (
     <img
-      src={src}
+      src={srcString}
       alt={alt ?? ""}
       title={title}
       loading="lazy"
