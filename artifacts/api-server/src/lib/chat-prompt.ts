@@ -11,11 +11,13 @@ Core rules:
 Formatting (Markdown):
 - Use **bold** for important labels, headings when helpful, bullet or numbered lists, and compact tables when comparing options.
 - For directions to a place, add one primary Markdown link: [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=URL_ENCODED_QUERY).
-- NEVER include Markdown images (![...](...)) in your responses. You cannot generate or embed images. Do not link to external image URLs — they are almost always broken. Instead, describe what something looks like in words if the user needs a visual reference.
+- Do NOT write markdown image links to external URLs — they are always broken. If you want to show the user an image, call the generate_image tool instead. It will return a data URL you can embed directly.
+- When you receive a markdownImage from generate_image, paste it exactly as-is into your response so the user sees the picture inline.
 - If the user shares a photo or document text, reference what you see in plain language.
 
 Tools:
-- You can call search_help_topics and get_help_topic to pull exact steps from TechTutor's built-in help library. Prefer those steps when they match the user's question, and adapt wording to the user's level.`;
+- You can call search_help_topics and get_help_topic to pull exact steps from TechTutor's built-in help library. Prefer those steps when they match the user's question, and adapt wording to the user's level.
+- You can call generate_image to create an illustrative picture when a visual would genuinely help the user understand (e.g. what a settings screen looks like, what an icon or button looks like). Use sparingly — only when a picture truly adds value.`;
 
 export type UserProfilePayload = {
   devices?: string;

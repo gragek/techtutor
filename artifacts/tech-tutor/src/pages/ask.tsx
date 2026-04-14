@@ -652,7 +652,11 @@ export default function Ask() {
                     </div>
                   )}
                   {msg.role === "user" ? (
-                    <div className="whitespace-pre-wrap text-lg leading-relaxed">{msg.content}</div>
+                    msg.content.trim() ? (
+                      <ChatMarkdown variant="user" className="text-lg leading-relaxed">
+                        {msg.content}
+                      </ChatMarkdown>
+                    ) : null
                   ) : (
                     <ChatMarkdown className="text-lg leading-relaxed">{msg.content}</ChatMarkdown>
                   )}

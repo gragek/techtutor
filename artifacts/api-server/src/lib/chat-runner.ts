@@ -7,6 +7,7 @@ import type {
 import { asc, eq } from "drizzle-orm";
 import { db, conversations, messages } from "@workspace/db";
 import { getHelpTopicDetail, searchHelpTopics } from "./faq-search";
+import { generateImageBuffer } from "@workspace/integrations-openai-ai-server/image";
 import { logger } from "./logger";
 
 const TOOLS: ChatCompletionTool[] = [
@@ -37,6 +38,25 @@ const TOOLS: ChatCompletionTool[] = [
         type: "object",
         properties: { topic_id: { type: "integer" } },
         required: ["topic_id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "generate_image",
+      description:
+        "Generate an illustrative image to help explain a concept visually. Use when a picture would genuinely help the user understand (e.g. showing what a settings screen looks like, what a button or icon looks like, or illustrating a concept). Keep prompts simple and descriptive.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: {
+            type: "string",
+            description:
+              "A clear, descriptive prompt for the image. Be specific about what should be shown. e.g. 'A screenshot-style illustration of an iPhone Settings app showing the Wi-Fi toggle switch turned on'",
+          },
+        },
+        required: ["prompt"],
       },
     },
   },
@@ -118,6 +138,24 @@ export async function runAssistantTurn(params: {
                   steps: t.steps,
                 })
               : JSON.stringify({ error: "Topic not found" });
+          } else if (name === "generate_image") {
+            const prompt = String(args.prompt ?? "");
+            if (!prompt.trim()) {
+              out = JSON.stringify({ error: "prompt is required" });
+            } else {
+              try {
+                const buf = await generateImageBuffer(prompt, "1024x1024");
+                const b64 = buf.toString("base64");
+                out = JSON.stringify({
+                  success: true,
+                  markdownImage: `![${prompt.slice(0, 80)}](data:image/png;base64,${b64})`,
+                  instruction: "Include the exact markdownImage value in your response so the user sees the image inline. Do not modify the data URL.",
+                });
+              } catch (imgErr) {
+                logger.warn({ imgErr }, "Image generation failed");
+                out = JSON.stringify({ error: "Image generation failed. Describe the concept in words instead." });
+              }
+            }
           } else {
             out = "{}";
           }
