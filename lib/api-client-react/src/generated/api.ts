@@ -25,6 +25,7 @@ import type {
   OpenaiConversationWithMessages,
   OpenaiError,
   OpenaiMessage,
+  OpenaiMessageFeedbackBody,
   SendOpenaiMessageBody,
   SendOpenaiVoiceMessageBody,
 } from "./api.schemas";
@@ -540,7 +541,7 @@ export function useListOpenaiMessages<
 }
 
 /**
- * @summary Send a text message and receive a streaming text response
+ * @summary Send a message (text and/or images) and receive a streaming Markdown response
  */
 export const getSendOpenaiMessageUrl = (id: number) => {
   return `/api/openai/conversations/${id}/messages`;
@@ -604,7 +605,7 @@ export type SendOpenaiMessageMutationBody = BodyType<SendOpenaiMessageBody>;
 export type SendOpenaiMessageMutationError = ErrorType<unknown>;
 
 /**
- * @summary Send a text message and receive a streaming text response
+ * @summary Send a message (text and/or images) and receive a streaming Markdown response
  */
 export const useSendOpenaiMessage = <
   TError = ErrorType<unknown>,
@@ -715,6 +716,94 @@ export const useSendOpenaiVoiceMessage = <
   TContext
 > => {
   return useMutation(getSendOpenaiVoiceMessageMutationOptions(options));
+};
+
+/**
+ * @summary Submit helpful / not helpful feedback for an assistant message
+ */
+export const getSubmitOpenaiMessageFeedbackUrl = (messageId: number) => {
+  return `/api/openai/messages/${messageId}/feedback`;
+};
+
+export const submitOpenaiMessageFeedback = async (
+  messageId: number,
+  openaiMessageFeedbackBody: OpenaiMessageFeedbackBody,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getSubmitOpenaiMessageFeedbackUrl(messageId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(openaiMessageFeedbackBody),
+  });
+};
+
+export const getSubmitOpenaiMessageFeedbackMutationOptions = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitOpenaiMessageFeedback>>,
+    TError,
+    { messageId: number; data: BodyType<OpenaiMessageFeedbackBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof submitOpenaiMessageFeedback>>,
+  TError,
+  { messageId: number; data: BodyType<OpenaiMessageFeedbackBody> },
+  TContext
+> => {
+  const mutationKey = ["submitOpenaiMessageFeedback"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof submitOpenaiMessageFeedback>>,
+    { messageId: number; data: BodyType<OpenaiMessageFeedbackBody> }
+  > = (props) => {
+    const { messageId, data } = props ?? {};
+
+    return submitOpenaiMessageFeedback(messageId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SubmitOpenaiMessageFeedbackMutationResult = NonNullable<
+  Awaited<ReturnType<typeof submitOpenaiMessageFeedback>>
+>;
+export type SubmitOpenaiMessageFeedbackMutationBody =
+  BodyType<OpenaiMessageFeedbackBody>;
+export type SubmitOpenaiMessageFeedbackMutationError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Submit helpful / not helpful feedback for an assistant message
+ */
+export const useSubmitOpenaiMessageFeedback = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitOpenaiMessageFeedback>>,
+    TError,
+    { messageId: number; data: BodyType<OpenaiMessageFeedbackBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof submitOpenaiMessageFeedback>>,
+  TError,
+  { messageId: number; data: BodyType<OpenaiMessageFeedbackBody> },
+  TContext
+> => {
+  return useMutation(getSubmitOpenaiMessageFeedbackMutationOptions(options));
 };
 
 /**

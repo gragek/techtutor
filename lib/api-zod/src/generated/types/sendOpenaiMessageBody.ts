@@ -5,7 +5,21 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { OpenaiImagePart } from "./openaiImagePart";
+import type { OpenaiUserProfile } from "./openaiUserProfile";
+import type { SendOpenaiMessageBodyAnswerMode } from "./sendOpenaiMessageBodyAnswerMode";
+import type { SendOpenaiMessageBodyDocumentsItem } from "./sendOpenaiMessageBodyDocumentsItem";
 
 export interface SendOpenaiMessageBody {
+  /** Message text; may be empty when images are provided */
   content: string;
+  /** Optional photos for the assistant to look at (vision) */
+  images?: OpenaiImagePart[];
+  /** Optional PDFs; text is extracted server-side */
+  documents?: SendOpenaiMessageBodyDocumentsItem[];
+  /** quick = short reply first; detailed = full step-by-step */
+  answerMode?: SendOpenaiMessageBodyAnswerMode;
+  /** When true, the stream may end with suggested follow-up questions */
+  suggestFollowUps?: boolean;
+  userProfile?: OpenaiUserProfile;
 }

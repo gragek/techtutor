@@ -125,7 +125,7 @@ paths:
     post:
       operationId: sendOpenaiMessage
       tags: [openai]
-      summary: Send a text message and receive a streaming text response
+      summary: Send a message (text and/or images) and receive a streaming Markdown response
       parameters:
         - name: id
           in: path
@@ -168,6 +168,38 @@ paths:
           description: SSE stream of transcript and audio chunks
           content:
             text/event-stream: {}
+  /openai/messages/{messageId}/feedback:
+    post:
+      operationId: submitOpenaiMessageFeedback
+      tags: [openai]
+      summary: Submit helpful / not helpful feedback for an assistant message
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenaiMessageFeedbackBody"
+      responses:
+        "204":
+          description: Feedback saved
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+        "404":
+          description: Message not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
   /faq/topics:
     get:
       operationId: listFaqTopics
@@ -222,6 +254,10 @@ components:
           type: integer
         title:
           type: string
+        summary:
+          type: string
+          nullable: true
+          description: Rolling summary of earlier turns for long chats
         createdAt:
           type: string
           format: date-time
@@ -229,6 +265,64 @@ components:
         - id
         - title
         - createdAt
+    OpenaiImagePart:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [image]
+          description: Discriminator; omitted on send — stored as image on the server
+        mediaType:
+          type: string
+          description: MIME type (e.g. image/jpeg, image/png, image/webp, image/gif)
+        data:
+          type: string
+          description: Base64-encoded image bytes without a data URL prefix
+      required:
+        - mediaType
+        - data
+    OpenaiPdfPart:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [pdf]
+        mediaType:
+          type: string
+          description: application/pdf
+        data:
+          type: string
+          description: Base64 PDF bytes (may be omitted in API responses)
+        extractedText:
+          type: string
+          description: Text extracted from the PDF for the tutor
+      required:
+        - type
+        - mediaType
+        - extractedText
+    OpenaiMessageAttachment:
+      oneOf:
+        - $ref: "#/components/schemas/OpenaiImagePart"
+        - $ref: "#/components/schemas/OpenaiPdfPart"
+    OpenaiUserProfile:
+      type: object
+      properties:
+        devices:
+          type: string
+          description: e.g. iPhone, Windows laptop, Chromebook
+        skillLevel:
+          type: string
+          enum: [beginner, comfortable, advanced]
+        accessibilityNotes:
+          type: string
+        tonePreference:
+          type: string
+          enum: [warm, neutral, concise]
+        languageHint:
+          type: string
+        shareContextWithTutor:
+          type: boolean
+          description: When false, profile fields are ignored
     OpenaiMessage:
       type: object
       properties:
@@ -240,6 +334,15 @@ components:
           type: string
         content:
           type: string
+        attachments:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/OpenaiMessageAttachment"
+        userFeedback:
+          type: integer
+          nullable: true
+          description: 1 helpful, -1 not helpful
         createdAt:
           type: string
           format: date-time
@@ -249,6 +352,14 @@ components:
         - role
         - content
         - createdAt
+    OpenaiMessageFeedbackBody:
+      type: object
+      properties:
+        rating:
+          type: integer
+          enum: [1, -1]
+      required:
+        - rating
     CreateOpenaiConversationBody:
       type: object
       properties:
@@ -261,6 +372,36 @@ components:
       properties:
         content:
           type: string
+          description: Message text; may be empty when images are provided
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpenaiImagePart"
+          description: Optional photos for the assistant to look at (vision)
+        documents:
+          type: array
+          items:
+            type: object
+            properties:
+              mediaType:
+                type: string
+                enum: [application/pdf]
+              data:
+                type: string
+                description: Base64-encoded PDF without data URL prefix
+            required:
+              - mediaType
+              - data
+          description: Optional PDFs; text is extracted server-side
+        answerMode:
+          type: string
+          enum: [quick, detailed]
+          description: quick = short reply first; detailed = full step-by-step
+        suggestFollowUps:
+          type: boolean
+          description: When true, the stream may end with suggested follow-up questions
+        userProfile:
+          $ref: "#/components/schemas/OpenaiUserProfile"
       required:
         - content
     SendOpenaiVoiceMessageBody:
@@ -278,6 +419,9 @@ components:
           type: integer
         title:
           type: string
+        summary:
+          type: string
+          nullable: true
         createdAt:
           type: string
           format: date-time

@@ -1,112 +1,214 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useRoute, useLocation } from "wouter";
-import { Mic, Send, Volume2, Square, Loader2, Play } from "lucide-react";
+import {
+  Mic,
+  Send,
+  Volume2,
+  Square,
+  Loader2,
+  ImagePlus,
+  X,
+  ThumbsUp,
+  ThumbsDown,
+  FileText,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Card } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useToast } from "@/hooks/use-toast";
-import { 
-  useCreateOpenaiConversation, 
+import {
+  useCreateOpenaiConversation,
   useGetOpenaiConversation,
   getGetOpenaiConversationQueryKey,
-  useListOpenaiMessages,
-  getListOpenaiMessagesQueryKey
+  getListOpenaiMessagesQueryKey,
+  submitOpenaiMessageFeedback,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useSettingsStore } from "@/lib/settings-store";
+import { useSettingsStore, type AnswerMode } from "@/lib/settings-store";
 import { cn } from "@/lib/utils";
+import { ChatMarkdown } from "@/components/chat-markdown";
 
-// Types
+const MAX_IMAGES_PER_MESSAGE = 6;
+const MAX_IMAGE_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_PDF_PER_MESSAGE = 2;
+const MAX_PDF_FILE_BYTES = 2 * 1024 * 1024;
+
 type Role = "user" | "assistant";
-type Message = {
+type ImageAttachment = { type: "image"; mediaType: string; data: string };
+type PdfAttachment = {
+  type: "pdf";
+  mediaType: string;
+  extractedText: string;
+  fileName?: string;
+};
+type Att = ImageAttachment | PdfAttachment;
+
+type ChatRow = {
   id: string | number;
   role: Role;
   content: string;
+  attachments?: Att[] | null;
+  userFeedback?: number | null;
 };
+
+function fileToDataUrlPart(file: File): Promise<{ mediaType: string; data: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const m = result.match(/^data:([^;]+);base64,(.+)$/);
+      if (!m) {
+        reject(new Error("Could not read file"));
+        return;
+      }
+      resolve({ mediaType: m[1], data: m[2] });
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Read failed"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function stripMarkdownForTts(text: string): string {
+  return text
+    .replace(/!\[[^\]]*]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)]\([^)]*\)/g, "$1")
+    .replace(/[`>*_#|~-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function mapApiAttachments(raw: unknown[] | null | undefined): Att[] | null {
+  if (!raw?.length) return null;
+  return raw.map((x) => {
+    const o = x as Record<string, unknown>;
+    if (o.type === "pdf") {
+      return {
+        type: "pdf" as const,
+        mediaType: String(o.mediaType ?? "application/pdf"),
+        extractedText: String(o.extractedText ?? ""),
+      };
+    }
+    return {
+      type: "image" as const,
+      mediaType: String(o.mediaType),
+      data: String(o.data),
+    };
+  });
+}
 
 export default function Ask() {
   const [, params] = useRoute("/ask/:id");
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { ttsEnabled, developerMode, customApiKey } = useSettingsStore();
-  
+  const {
+    ttsEnabled,
+    developerMode,
+    customApiKey,
+    answerMode,
+    setAnswerMode,
+    suggestFollowUps,
+    shareContextWithTutor,
+    primaryDevices,
+    skillLevel,
+    accessibilityNotes,
+    tonePreference,
+    languageHint,
+  } = useSettingsStore();
+
   const conversationId = params?.id ? parseInt(params.id) : null;
-  
+
   const [input, setInput] = useState("");
   const [isListening, setIsListening] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [pendingPdfs, setPendingPdfs] = useState<File[]>([]);
+  const [messages, setMessages] = useState<ChatRow[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [currentStreamMessage, setCurrentStreamMessage] = useState("");
-  
+  const [followUpSuggestions, setFollowUpSuggestions] = useState<string[]>([]);
+
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playingAudioId, setPlayingAudioId] = useState<string | number | null>(null);
 
-  // Queries & Mutations
-  const { data: conversationData, isLoading: isLoadingConv } = useGetOpenaiConversation(conversationId || 0, {
-    query: { enabled: !!conversationId }
-  });
-  
+  const { data: conversationData, isLoading: isLoadingConv } = useGetOpenaiConversation(
+    conversationId || 0,
+    {
+      query: { enabled: !!conversationId },
+    },
+  );
+
   const createConv = useCreateOpenaiConversation();
 
-  // Load existing messages
   useEffect(() => {
     if (conversationData?.messages) {
-      setMessages(conversationData.messages.map(m => ({
-        id: m.id,
-        role: m.role as Role,
-        content: m.content
-      })));
+      setMessages(
+        conversationData.messages.map((m) => ({
+          id: m.id,
+          role: m.role as Role,
+          content: m.content,
+          attachments: mapApiAttachments(m.attachments as unknown[]),
+          userFeedback: m.userFeedback ?? null,
+        })),
+      );
     } else if (!conversationId) {
-      setMessages([{
-        id: "greeting",
-        role: "assistant",
-        content: "Hello there! I'm here to help you with technology. What can I assist you with today? I'll explain everything step by step."
-      }]);
+      setMessages([
+        {
+          id: "greeting",
+          role: "assistant",
+          content:
+            "Hello! Ask anything in plain language, use the **microphone**, add **photos**, or attach a **PDF** (letter or instructions). I can pull in our built-in help topics when they match, give quick or detailed answers, and suggest what to ask next.",
+        },
+      ]);
     }
   }, [conversationData, conversationId]);
 
-  // Auto-scroll to bottom
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, currentStreamMessage]);
+  }, [messages, currentStreamMessage, followUpSuggestions]);
 
-  // Speech Recognition Setup
+  const pendingPreviewUrls = useMemo(
+    () => pendingFiles.map((f) => URL.createObjectURL(f)),
+    [pendingFiles],
+  );
+
+  useEffect(() => {
+    return () => {
+      for (const u of pendingPreviewUrls) URL.revokeObjectURL(u);
+    };
+  }, [pendingPreviewUrls]);
+
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognitionRef.current = new SpeechRecognition();
       recognitionRef.current.continuous = false;
       recognitionRef.current.interimResults = true;
-      
+
       recognitionRef.current.onresult = (event: any) => {
-        let interimTranscript = '';
-        let finalTranscript = '';
-        
+        let finalTranscript = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const transcript = event.results[i][0].transcript;
           if (event.results[i].isFinal) {
             finalTranscript += transcript;
-          } else {
-            interimTranscript += transcript;
           }
         }
-        
         if (finalTranscript) {
-          setInput(prev => prev ? `${prev} ${finalTranscript}` : finalTranscript);
+          setInput((prev) => (prev ? `${prev} ${finalTranscript}` : finalTranscript));
         }
       };
 
       recognitionRef.current.onerror = (event: any) => {
         console.error("Speech recognition error", event.error);
         setIsListening(false);
-        if (event.error !== 'no-speech') {
+        if (event.error !== "no-speech") {
           toast({
             title: "Microphone error",
             description: "There was a problem using the microphone. Please try typing instead.",
-            variant: "destructive"
+            variant: "destructive",
           });
         }
       };
@@ -121,41 +223,183 @@ export default function Ask() {
     if (isListening) {
       recognitionRef.current?.stop();
       setIsListening(false);
-    } else {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.start();
-          setIsListening(true);
-        } catch (e) {
-          console.error("Error starting recognition:", e);
-        }
-      } else {
-        toast({
-          title: "Not supported",
-          description: "Voice input is not supported in this browser.",
-        });
+    } else if (recognitionRef.current) {
+      try {
+        recognitionRef.current.start();
+        setIsListening(true);
+      } catch (e) {
+        console.error("Error starting recognition:", e);
       }
+    } else {
+      toast({
+        title: "Not supported",
+        description: "Voice input is not supported in this browser.",
+      });
     }
   };
 
+  const onFilesChosen = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const list = e.target.files;
+    if (!list?.length) return;
+    const nextImg = [...pendingFiles];
+    const nextPdf = [...pendingPdfs];
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      if (f.type === "application/pdf") {
+        if (f.size > MAX_PDF_FILE_BYTES) {
+          toast({
+            title: "PDF too large",
+            description: `${f.name} must be under 2MB.`,
+            variant: "destructive",
+          });
+          continue;
+        }
+        if (nextPdf.length >= MAX_PDF_PER_MESSAGE) break;
+        nextPdf.push(f);
+      } else if (f.type.startsWith("image/")) {
+        if (f.size > MAX_IMAGE_FILE_BYTES) {
+          toast({
+            title: "Image too large",
+            description: `${f.name} must be under 2MB.`,
+            variant: "destructive",
+          });
+          continue;
+        }
+        if (nextImg.length >= MAX_IMAGES_PER_MESSAGE) break;
+        nextImg.push(f);
+      }
+    }
+    setPendingFiles(nextImg);
+    setPendingPdfs(nextPdf);
+    e.target.value = "";
+  };
+
+  const removePendingFile = (index: number) => {
+    setPendingFiles((p) => p.filter((_, i) => i !== index));
+  };
+
+  const removePendingPdf = (index: number) => {
+    setPendingPdfs((p) => p.filter((_, i) => i !== index));
+  };
+
+  const buildAuthHeaders = useCallback((): Record<string, string> => {
+    const h: Record<string, string> = {};
+    if (developerMode && customApiKey) {
+      h["X-Custom-API-Key"] = customApiKey;
+    }
+    return h;
+  }, [developerMode, customApiKey]);
+
+  const sendFeedback = useCallback(
+    async (messageId: number, rating: 1 | -1) => {
+      try {
+        await submitOpenaiMessageFeedback(
+          messageId,
+          { rating },
+          { headers: { "Content-Type": "application/json", ...buildAuthHeaders() } },
+        );
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, userFeedback: rating } : m)),
+        );
+      } catch {
+        toast({
+          title: "Could not save feedback",
+          variant: "destructive",
+        });
+      }
+    },
+    [buildAuthHeaders, toast],
+  );
+
+  const canSend =
+    input.trim() || pendingFiles.length > 0 || pendingPdfs.length > 0;
+
   const handleSend = async () => {
-    if (!input.trim() || isStreaming) return;
+    if (!canSend || isStreaming) return;
 
     const userText = input.trim();
+    const filesSnapshot = [...pendingFiles];
+    const pdfsSnapshot = [...pendingPdfs];
     setInput("");
-    
-    // Add temp user message
-    const tempUserMsgId = Date.now().toString();
-    setMessages(prev => [...prev, { id: tempUserMsgId, role: "user", content: userText }]);
-    
-    let activeConvId = conversationId;
-    
+    setPendingFiles([]);
+    setPendingPdfs([]);
+    setFollowUpSuggestions([]);
+
+    let imageParts: { mediaType: string; data: string }[] = [];
+    let pdfParts: { mediaType: "application/pdf"; data: string }[] = [];
+
     try {
-      // Create conversation if it doesn't exist
+      imageParts = await Promise.all(filesSnapshot.map(fileToDataUrlPart));
+      for (const f of pdfsSnapshot) {
+        const p = await fileToDataUrlPart(f);
+        if (p.mediaType !== "application/pdf") {
+          throw new Error("Invalid PDF");
+        }
+        pdfParts.push({ mediaType: "application/pdf", data: p.data });
+      }
+    } catch {
+      toast({
+        title: "Could not read attachment",
+        description: "Try another file.",
+        variant: "destructive",
+      });
+      setPendingFiles(filesSnapshot);
+      setPendingPdfs(pdfsSnapshot);
+      setInput(userText);
+      return;
+    }
+
+    const attachmentsForUi: Att[] = [
+      ...imageParts.map(
+        (p) =>
+          ({
+            type: "image",
+            mediaType: p.mediaType,
+            data: p.data,
+          }) satisfies ImageAttachment,
+      ),
+      ...pdfsSnapshot.map(
+        (f, i) =>
+          ({
+            type: "pdf",
+            mediaType: "application/pdf",
+            extractedText: f.name || `Document ${i + 1}`,
+            fileName: f.name,
+          }) satisfies PdfAttachment,
+      ),
+    ];
+
+    const tempUserMsgId = Date.now().toString();
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: tempUserMsgId,
+        role: "user",
+        content:
+          userText ||
+          (attachmentsForUi.length
+            ? imageParts.length && pdfParts.length
+              ? "📷📄 Shared photo(s) and a document"
+              : imageParts.length
+                ? "📷 Shared a photo"
+                : "📄 Shared a document"
+            : ""),
+        attachments: attachmentsForUi.length ? attachmentsForUi : undefined,
+      },
+    ]);
+
+    let activeConvId = conversationId;
+
+    try {
       if (!activeConvId) {
-        const newConv = await createConv.mutateAsync({ data: { title: userText.substring(0, 30) + "..." } });
+        const titleSeed =
+          userText.trim() ||
+          (imageParts.length ? "Photo question" : "") ||
+          (pdfParts.length ? "Document question" : "") ||
+          "New chat";
+        const title = titleSeed.length > 30 ? `${titleSeed.slice(0, 30)}...` : titleSeed;
+        const newConv = await createConv.mutateAsync({ data: { title } });
         activeConvId = newConv.id;
-        // Don't navigate yet, keep in state to avoid remount
         setLocation(`/ask/${activeConvId}`, { replace: true });
       }
 
@@ -164,76 +408,101 @@ export default function Ask() {
 
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
+        ...buildAuthHeaders(),
       };
-      if (developerMode && customApiKey) {
-        headers["X-Custom-API-Key"] = customApiKey;
-      }
 
-      const response = await fetch(`${import.meta.env.BASE_URL}api/openai/conversations/${activeConvId}/messages`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ content: userText })
-      });
+      const userProfile =
+        shareContextWithTutor
+          ? {
+              devices: primaryDevices.trim() || undefined,
+              skillLevel,
+              accessibilityNotes: accessibilityNotes.trim() || undefined,
+              tonePreference,
+              languageHint: languageHint.trim() || undefined,
+              shareContextWithTutor: true,
+            }
+          : { shareContextWithTutor: false as const };
+
+      const response = await fetch(
+        `${import.meta.env.BASE_URL}api/openai/conversations/${activeConvId}/messages`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            content: userText,
+            ...(imageParts.length ? { images: imageParts } : {}),
+            ...(pdfParts.length ? { documents: pdfParts } : {}),
+            answerMode,
+            suggestFollowUps,
+            userProfile,
+          }),
+        },
+      );
 
       if (!response.ok) throw new Error("Failed to send message");
       if (!response.body) throw new Error("No response body");
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder("utf-8");
-      
+
       let fullAssistantMessage = "";
+      let buffer = "";
 
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-        
-        const chunk = decoder.decode(value, { stream: true });
-        const lines = chunk.split("\n");
-        
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
         for (const line of lines) {
           if (line.startsWith("data: ")) {
             const dataStr = line.replace("data: ", "").trim();
             if (!dataStr) continue;
-            
             try {
-              const data = JSON.parse(dataStr);
+              const data = JSON.parse(dataStr) as {
+                content?: string;
+                done?: boolean;
+                followUps?: string[];
+              };
               if (data.content) {
                 fullAssistantMessage += data.content;
                 setCurrentStreamMessage(fullAssistantMessage);
               }
               if (data.done) {
-                // Finished streaming
-                break;
+                if (Array.isArray(data.followUps)) {
+                  setFollowUpSuggestions(data.followUps.slice(0, 3));
+                }
               }
-            } catch (e) {
-              console.error("Error parsing SSE data", e);
+            } catch {
+              console.error("Error parsing SSE data");
             }
           }
         }
       }
 
-      // Add final assistant message
       if (fullAssistantMessage) {
-        setMessages(prev => [...prev, { 
-          id: Date.now().toString(), 
-          role: "assistant", 
-          content: fullAssistantMessage 
-        }]);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now().toString(),
+            role: "assistant",
+            content: fullAssistantMessage,
+          },
+        ]);
       }
 
-      // Refresh data
       queryClient.invalidateQueries({ queryKey: getGetOpenaiConversationQueryKey(activeConvId) });
       queryClient.invalidateQueries({ queryKey: getListOpenaiMessagesQueryKey(activeConvId) });
-
     } catch (error) {
       console.error("Send error:", error);
       toast({
         title: "Connection error",
         description: "I had trouble connecting. Please try again.",
-        variant: "destructive"
+        variant: "destructive",
       });
-      // Remove temp user message if failed completely
-      setMessages(prev => prev.filter(m => m.id !== tempUserMsgId));
+      setMessages((prev) => prev.filter((m) => m.id !== tempUserMsgId));
     } finally {
       setIsStreaming(false);
       setCurrentStreamMessage("");
@@ -254,44 +523,37 @@ export default function Ask() {
       return;
     }
 
-    if (audioRef.current) {
-      audioRef.current.pause();
-    }
-
+    audioRef.current?.pause();
     setPlayingAudioId(messageId);
-    
+
     try {
-      const ttsHeaders: Record<string, string> = { "Content-Type": "application/json" };
-      if (developerMode && customApiKey) {
-        ttsHeaders["X-Custom-API-Key"] = customApiKey;
-      }
+      const ttsHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...buildAuthHeaders(),
+      };
 
       const response = await fetch(`${import.meta.env.BASE_URL}api/openai/tts`, {
         method: "POST",
         headers: ttsHeaders,
-        body: JSON.stringify({ text })
+        body: JSON.stringify({ text }),
       });
-      
+
       if (!response.ok) throw new Error("TTS failed");
-      
+
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
-      
       const audio = new Audio(url);
       audioRef.current = audio;
-      
       audio.onended = () => {
         setPlayingAudioId(null);
         URL.revokeObjectURL(url);
       };
-      
       await audio.play();
-    } catch (error) {
-      console.error("TTS error:", error);
+    } catch {
       toast({
         title: "Audio error",
         description: "Could not play audio at this time.",
-        variant: "destructive"
+        variant: "destructive",
       });
       setPlayingAudioId(null);
     }
@@ -299,13 +561,36 @@ export default function Ask() {
 
   return (
     <div className="flex flex-col h-[calc(100dvh-73px)] md:h-screen max-w-4xl mx-auto w-full">
-      {/* Header */}
-      <div className="px-4 py-4 md:py-6 border-b bg-background sticky top-0 z-10">
-        <h1 className="text-2xl font-serif font-bold text-primary">Ask for Help</h1>
-        <p className="text-muted-foreground">Type or speak your question below.</p>
+      <div className="px-4 py-4 md:py-6 border-b bg-background sticky top-0 z-10 space-y-3">
+        <div>
+          <h1 className="text-2xl font-serif font-bold text-primary">Ask for Help</h1>
+          <p className="text-muted-foreground">
+            Photos, PDFs, voice, or typing. Answers use help articles when they fit and match your settings.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Label className="text-sm text-muted-foreground shrink-0">This chat:</Label>
+          <RadioGroup
+            value={answerMode}
+            onValueChange={(v) => setAnswerMode(v as AnswerMode)}
+            className="flex flex-wrap gap-4"
+          >
+            <div className="flex items-center space-x-2">
+              <RadioGroupItem value="quick" id="ask-quick" />
+              <Label htmlFor="ask-quick" className="text-sm font-normal cursor-pointer">
+                Quick answer
+              </Label>
+            </div>
+            <div className="flex items-center space-x-2">
+              <RadioGroupItem value="detailed" id="ask-detailed" />
+              <Label htmlFor="ask-detailed" className="text-sm font-normal cursor-pointer">
+                Full steps
+              </Label>
+            </div>
+          </RadioGroup>
+        </div>
       </div>
 
-      {/* Messages Area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
         {isLoadingConv ? (
           <div className="flex justify-center items-center h-full">
@@ -314,39 +599,98 @@ export default function Ask() {
         ) : (
           <>
             {messages.map((msg) => (
-              <div 
-                key={msg.id} 
+              <div
+                key={msg.id}
                 className={cn(
                   "flex w-full",
-                  msg.role === "user" ? "justify-end" : "justify-start"
+                  msg.role === "user" ? "justify-end" : "justify-start",
                 )}
               >
-                <div 
+                <div
                   className={cn(
                     "max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-4",
-                    msg.role === "user" 
-                      ? "bg-primary text-primary-foreground" 
-                      : "bg-card border shadow-sm"
+                    msg.role === "user"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-card border shadow-sm",
                   )}
                 >
-                  <div className="whitespace-pre-wrap text-lg leading-relaxed">
-                    {msg.content}
-                  </div>
-                  
-                  {msg.role === "assistant" && ttsEnabled && (
-                    <div className="mt-3 pt-3 border-t flex justify-end">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => playTTS(msg.content, msg.id)}
-                        className="text-primary hover:bg-primary/10 hover:text-primary rounded-full"
-                      >
-                        {playingAudioId === msg.id ? (
-                          <><Square className="w-4 h-4 mr-2" /> Stop Audio</>
+                  {msg.role === "user" && !!msg.attachments?.length && (
+                    <div className="flex flex-wrap gap-2 mb-3">
+                      {msg.attachments.map((a, i) =>
+                        a.type === "image" ? (
+                          <img
+                            key={i}
+                            src={`data:${a.mediaType};base64,${a.data}`}
+                            alt=""
+                            className="max-h-44 rounded-lg border border-primary-foreground/20 object-contain bg-primary-foreground/10"
+                          />
                         ) : (
-                          <><Volume2 className="w-4 h-4 mr-2" /> Read Aloud</>
-                        )}
-                      </Button>
+                          <div
+                            key={i}
+                            className="flex items-center gap-2 rounded-lg border border-primary-foreground/20 bg-primary-foreground/10 px-3 py-2 text-sm"
+                          >
+                            <FileText className="w-5 h-5 shrink-0" />
+                            <span className="truncate max-w-[200px]">
+                              {a.fileName || a.extractedText || "PDF"}
+                            </span>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  )}
+                  {msg.role === "user" ? (
+                    <div className="whitespace-pre-wrap text-lg leading-relaxed">{msg.content}</div>
+                  ) : (
+                    <ChatMarkdown className="text-lg leading-relaxed">{msg.content}</ChatMarkdown>
+                  )}
+
+                  {msg.role === "assistant" && (typeof msg.id === "number" || ttsEnabled) && (
+                    <div className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-3">
+                      {typeof msg.id === "number" ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm text-muted-foreground">Helpful?</span>
+                          <Button
+                            type="button"
+                            variant={msg.userFeedback === 1 ? "default" : "outline"}
+                            size="sm"
+                            className="rounded-full"
+                            onClick={() => sendFeedback(msg.id as number, 1)}
+                            aria-label="Helpful"
+                          >
+                            <ThumbsUp className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={msg.userFeedback === -1 ? "destructive" : "outline"}
+                            size="sm"
+                            className="rounded-full"
+                            onClick={() => sendFeedback(msg.id as number, -1)}
+                            aria-label="Not helpful"
+                          >
+                            <ThumbsDown className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <span />
+                      )}
+                      {ttsEnabled && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => playTTS(stripMarkdownForTts(msg.content), msg.id)}
+                          className="text-primary hover:bg-primary/10 hover:text-primary rounded-full shrink-0"
+                        >
+                          {playingAudioId === msg.id ? (
+                            <>
+                              <Square className="w-4 h-4 mr-2" /> Stop
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-4 h-4 mr-2" /> Read aloud
+                            </>
+                          )}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -356,31 +700,119 @@ export default function Ask() {
             {isStreaming && currentStreamMessage && (
               <div className="flex w-full justify-start">
                 <div className="max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-4 bg-card border shadow-sm">
-                  <div className="whitespace-pre-wrap text-lg leading-relaxed">
-                    {currentStreamMessage}
-                    <span className="inline-block w-2 h-5 ml-1 bg-primary animate-pulse" />
+                  <div className="relative text-lg leading-relaxed">
+                    <ChatMarkdown>{currentStreamMessage}</ChatMarkdown>
+                    <span className="inline-block w-2 h-5 ml-1 align-middle bg-primary animate-pulse" />
                   </div>
                 </div>
               </div>
             )}
-            
+
             {isStreaming && !currentStreamMessage && (
               <div className="flex w-full justify-start">
                 <div className="max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-4 bg-card border shadow-sm flex items-center gap-2">
                   <Loader2 className="w-5 h-5 animate-spin text-primary" />
-                  <span className="text-muted-foreground">Thinking...</span>
+                  <span className="text-muted-foreground">Thinking…</span>
                 </div>
               </div>
             )}
-            
+
             <div ref={bottomRef} className="h-4" />
           </>
         )}
       </div>
 
-      {/* Input Area */}
-      <div className="p-4 bg-background border-t">
+      <div className="p-4 bg-background border-t space-y-3">
+        {followUpSuggestions.length > 0 && !isStreaming && (
+          <div className="max-w-4xl mx-auto space-y-2">
+            <p className="text-sm text-muted-foreground">Try asking:</p>
+            <div className="flex flex-wrap gap-2">
+              {followUpSuggestions.map((q, i) => (
+                <Button
+                  key={`${i}-${q.slice(0, 12)}`}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full text-left h-auto py-2 px-4 whitespace-normal max-w-full"
+                  onClick={() => {
+                    setInput(q);
+                    setFollowUpSuggestions([]);
+                  }}
+                >
+                  {q}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(pendingFiles.length > 0 || pendingPdfs.length > 0) && (
+          <div className="flex flex-wrap gap-2 max-w-4xl mx-auto">
+            {pendingFiles.map((f, i) => (
+              <div key={`img-${f.name}-${i}`} className="relative group">
+                <img
+                  src={pendingPreviewUrls[i] ?? ""}
+                  alt=""
+                  className="h-20 w-20 rounded-xl object-cover border shadow-sm"
+                />
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="icon"
+                  className="absolute -top-2 -right-2 h-7 w-7 rounded-full opacity-90"
+                  onClick={() => removePendingFile(i)}
+                  aria-label="Remove image"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            ))}
+            {pendingPdfs.map((f, i) => (
+              <div
+                key={`pdf-${f.name}-${i}`}
+                className="relative flex items-center gap-2 h-20 px-3 rounded-xl border bg-muted/50"
+              >
+                <FileText className="w-8 h-8 text-primary shrink-0" />
+                <span className="text-sm truncate max-w-[120px]">{f.name}</span>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="icon"
+                  className="h-7 w-7 rounded-full shrink-0"
+                  onClick={() => removePendingPdf(i)}
+                  aria-label="Remove PDF"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="flex items-end gap-3 max-w-4xl mx-auto">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,application/pdf"
+            multiple
+            className="hidden"
+            onChange={onFilesChosen}
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            className="h-14 w-14 shrink-0 rounded-full"
+            disabled={
+              isStreaming ||
+              (pendingFiles.length >= MAX_IMAGES_PER_MESSAGE &&
+                pendingPdfs.length >= MAX_PDF_PER_MESSAGE)
+            }
+            onClick={() => fileInputRef.current?.click()}
+            aria-label="Add pictures or PDF"
+          >
+            <ImagePlus className="w-6 h-6" />
+          </Button>
           <Button
             type="button"
             variant={isListening ? "destructive" : "secondary"}
@@ -390,13 +822,17 @@ export default function Ask() {
           >
             {isListening ? <Square className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
           </Button>
-          
+
           <div className="flex-1 relative">
             <Textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={isListening ? "Listening..." : "Type your question here..."}
+              placeholder={
+                isListening
+                  ? "Listening…"
+                  : "Type your question (optional if you add photos or a PDF)…"
+              }
               className="min-h-[56px] resize-none rounded-3xl py-4 px-5 text-lg shadow-sm focus-visible:ring-primary pr-14"
               rows={1}
               disabled={isStreaming}
@@ -405,7 +841,7 @@ export default function Ask() {
 
           <Button
             onClick={handleSend}
-            disabled={!input.trim() || isStreaming || isListening}
+            disabled={!canSend || isStreaming || isListening}
             size="icon"
             className="h-14 w-14 shrink-0 rounded-full"
           >

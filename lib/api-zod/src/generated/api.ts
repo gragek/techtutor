@@ -21,6 +21,10 @@ export const HealthCheckResponse = zod.object({
 export const ListOpenaiConversationsResponseItem = zod.object({
   id: zod.number(),
   title: zod.string(),
+  summary: zod
+    .string()
+    .nullish()
+    .describe("Rolling summary of earlier turns for long chats"),
   createdAt: zod.coerce.date(),
 });
 export const ListOpenaiConversationsResponse = zod.array(
@@ -44,6 +48,7 @@ export const GetOpenaiConversationParams = zod.object({
 export const GetOpenaiConversationResponse = zod.object({
   id: zod.number(),
   title: zod.string(),
+  summary: zod.string().nullish(),
   createdAt: zod.coerce.date(),
   messages: zod.array(
     zod.object({
@@ -51,6 +56,45 @@ export const GetOpenaiConversationResponse = zod.object({
       conversationId: zod.number(),
       role: zod.string(),
       content: zod.string(),
+      attachments: zod
+        .array(
+          zod.union([
+            zod.object({
+              type: zod
+                .enum(["image"])
+                .optional()
+                .describe(
+                  "Discriminator; omitted on send — stored as image on the server",
+                ),
+              mediaType: zod
+                .string()
+                .describe(
+                  "MIME type (e.g. image\/jpeg, image\/png, image\/webp, image\/gif)",
+                ),
+              data: zod
+                .string()
+                .describe(
+                  "Base64-encoded image bytes without a data URL prefix",
+                ),
+            }),
+            zod.object({
+              type: zod.enum(["pdf"]),
+              mediaType: zod.string().describe("application\/pdf"),
+              data: zod
+                .string()
+                .optional()
+                .describe("Base64 PDF bytes (may be omitted in API responses)"),
+              extractedText: zod
+                .string()
+                .describe("Text extracted from the PDF for the tutor"),
+            }),
+          ]),
+        )
+        .nullish(),
+      userFeedback: zod
+        .number()
+        .nullish()
+        .describe("1 helpful, -1 not helpful"),
       createdAt: zod.coerce.date(),
     }),
   ),
@@ -75,6 +119,40 @@ export const ListOpenaiMessagesResponseItem = zod.object({
   conversationId: zod.number(),
   role: zod.string(),
   content: zod.string(),
+  attachments: zod
+    .array(
+      zod.union([
+        zod.object({
+          type: zod
+            .enum(["image"])
+            .optional()
+            .describe(
+              "Discriminator; omitted on send — stored as image on the server",
+            ),
+          mediaType: zod
+            .string()
+            .describe(
+              "MIME type (e.g. image\/jpeg, image\/png, image\/webp, image\/gif)",
+            ),
+          data: zod
+            .string()
+            .describe("Base64-encoded image bytes without a data URL prefix"),
+        }),
+        zod.object({
+          type: zod.enum(["pdf"]),
+          mediaType: zod.string().describe("application\/pdf"),
+          data: zod
+            .string()
+            .optional()
+            .describe("Base64 PDF bytes (may be omitted in API responses)"),
+          extractedText: zod
+            .string()
+            .describe("Text extracted from the PDF for the tutor"),
+        }),
+      ]),
+    )
+    .nullish(),
+  userFeedback: zod.number().nullish().describe("1 helpful, -1 not helpful"),
   createdAt: zod.coerce.date(),
 });
 export const ListOpenaiMessagesResponse = zod.array(
@@ -82,14 +160,74 @@ export const ListOpenaiMessagesResponse = zod.array(
 );
 
 /**
- * @summary Send a text message and receive a streaming text response
+ * @summary Send a message (text and/or images) and receive a streaming Markdown response
  */
 export const SendOpenaiMessageParams = zod.object({
   id: zod.coerce.number(),
 });
 
 export const SendOpenaiMessageBody = zod.object({
-  content: zod.string(),
+  content: zod
+    .string()
+    .describe("Message text; may be empty when images are provided"),
+  images: zod
+    .array(
+      zod.object({
+        type: zod
+          .enum(["image"])
+          .optional()
+          .describe(
+            "Discriminator; omitted on send — stored as image on the server",
+          ),
+        mediaType: zod
+          .string()
+          .describe(
+            "MIME type (e.g. image\/jpeg, image\/png, image\/webp, image\/gif)",
+          ),
+        data: zod
+          .string()
+          .describe("Base64-encoded image bytes without a data URL prefix"),
+      }),
+    )
+    .optional()
+    .describe("Optional photos for the assistant to look at (vision)"),
+  documents: zod
+    .array(
+      zod.object({
+        mediaType: zod.enum(["application/pdf"]),
+        data: zod
+          .string()
+          .describe("Base64-encoded PDF without data URL prefix"),
+      }),
+    )
+    .optional()
+    .describe("Optional PDFs; text is extracted server-side"),
+  answerMode: zod
+    .enum(["quick", "detailed"])
+    .optional()
+    .describe("quick = short reply first; detailed = full step-by-step"),
+  suggestFollowUps: zod
+    .boolean()
+    .optional()
+    .describe(
+      "When true, the stream may end with suggested follow-up questions",
+    ),
+  userProfile: zod
+    .object({
+      devices: zod
+        .string()
+        .optional()
+        .describe("e.g. iPhone, Windows laptop, Chromebook"),
+      skillLevel: zod.enum(["beginner", "comfortable", "advanced"]).optional(),
+      accessibilityNotes: zod.string().optional(),
+      tonePreference: zod.enum(["warm", "neutral", "concise"]).optional(),
+      languageHint: zod.string().optional(),
+      shareContextWithTutor: zod
+        .boolean()
+        .optional()
+        .describe("When false, profile fields are ignored"),
+    })
+    .optional(),
 });
 
 /**
@@ -104,6 +242,17 @@ export const SendOpenaiVoiceMessageParams = zod.object({
 
 export const SendOpenaiVoiceMessageBody = zod.object({
   audio: zod.string().describe("Base64-encoded audio data"),
+});
+
+/**
+ * @summary Submit helpful / not helpful feedback for an assistant message
+ */
+export const SubmitOpenaiMessageFeedbackParams = zod.object({
+  messageId: zod.coerce.number(),
+});
+
+export const SubmitOpenaiMessageFeedbackBody = zod.object({
+  rating: zod.union([zod.literal(1), zod.literal(-1)]),
 });
 
 /**

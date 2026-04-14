@@ -9,5 +9,7 @@
 export interface OpenaiConversation {
   id: number;
   title: string;
+  /** Rolling summary of earlier turns for long chats */
+  summary?: string | null;
   createdAt: Date;
 }

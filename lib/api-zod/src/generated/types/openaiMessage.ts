@@ -5,11 +5,15 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { OpenaiMessageAttachment } from "./openaiMessageAttachment";
 
 export interface OpenaiMessage {
   id: number;
   conversationId: number;
   role: string;
   content: string;
+  attachments?: OpenaiMessageAttachment[] | null;
+  /** 1 helpful, -1 not helpful */
+  userFeedback?: number | null;
   createdAt: Date;
 }

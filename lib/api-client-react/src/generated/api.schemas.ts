@@ -12,7 +12,76 @@ export interface HealthStatus {
 export interface OpenaiConversation {
   id: number;
   title: string;
+  /** Rolling summary of earlier turns for long chats */
+  summary?: string | null;
   createdAt: string;
+}
+
+/**
+ * Discriminator; omitted on send — stored as image on the server
+ */
+export type OpenaiImagePartType =
+  (typeof OpenaiImagePartType)[keyof typeof OpenaiImagePartType];
+
+export const OpenaiImagePartType = {
+  image: "image",
+} as const;
+
+export interface OpenaiImagePart {
+  /** Discriminator; omitted on send — stored as image on the server */
+  type?: OpenaiImagePartType;
+  /** MIME type (e.g. image/jpeg, image/png, image/webp, image/gif) */
+  mediaType: string;
+  /** Base64-encoded image bytes without a data URL prefix */
+  data: string;
+}
+
+export type OpenaiPdfPartType =
+  (typeof OpenaiPdfPartType)[keyof typeof OpenaiPdfPartType];
+
+export const OpenaiPdfPartType = {
+  pdf: "pdf",
+} as const;
+
+export interface OpenaiPdfPart {
+  type: OpenaiPdfPartType;
+  /** application/pdf */
+  mediaType: string;
+  /** Base64 PDF bytes (may be omitted in API responses) */
+  data?: string;
+  /** Text extracted from the PDF for the tutor */
+  extractedText: string;
+}
+
+export type OpenaiMessageAttachment = OpenaiImagePart | OpenaiPdfPart;
+
+export type OpenaiUserProfileSkillLevel =
+  (typeof OpenaiUserProfileSkillLevel)[keyof typeof OpenaiUserProfileSkillLevel];
+
+export const OpenaiUserProfileSkillLevel = {
+  beginner: "beginner",
+  comfortable: "comfortable",
+  advanced: "advanced",
+} as const;
+
+export type OpenaiUserProfileTonePreference =
+  (typeof OpenaiUserProfileTonePreference)[keyof typeof OpenaiUserProfileTonePreference];
+
+export const OpenaiUserProfileTonePreference = {
+  warm: "warm",
+  neutral: "neutral",
+  concise: "concise",
+} as const;
+
+export interface OpenaiUserProfile {
+  /** e.g. iPhone, Windows laptop, Chromebook */
+  devices?: string;
+  skillLevel?: OpenaiUserProfileSkillLevel;
+  accessibilityNotes?: string;
+  tonePreference?: OpenaiUserProfileTonePreference;
+  languageHint?: string;
+  /** When false, profile fields are ignored */
+  shareContextWithTutor?: boolean;
 }
 
 export interface OpenaiMessage {
@@ -20,15 +89,64 @@ export interface OpenaiMessage {
   conversationId: number;
   role: string;
   content: string;
+  attachments?: OpenaiMessageAttachment[] | null;
+  /** 1 helpful, -1 not helpful */
+  userFeedback?: number | null;
   createdAt: string;
+}
+
+export type OpenaiMessageFeedbackBodyRating =
+  (typeof OpenaiMessageFeedbackBodyRating)[keyof typeof OpenaiMessageFeedbackBodyRating];
+
+export const OpenaiMessageFeedbackBodyRating = {
+  NUMBER_1: 1,
+  NUMBER_MINUS_1: -1,
+} as const;
+
+export interface OpenaiMessageFeedbackBody {
+  rating: OpenaiMessageFeedbackBodyRating;
 }
 
 export interface CreateOpenaiConversationBody {
   title: string;
 }
 
+export type SendOpenaiMessageBodyDocumentsItemMediaType =
+  (typeof SendOpenaiMessageBodyDocumentsItemMediaType)[keyof typeof SendOpenaiMessageBodyDocumentsItemMediaType];
+
+export const SendOpenaiMessageBodyDocumentsItemMediaType = {
+  "application/pdf": "application/pdf",
+} as const;
+
+export type SendOpenaiMessageBodyDocumentsItem = {
+  mediaType: SendOpenaiMessageBodyDocumentsItemMediaType;
+  /** Base64-encoded PDF without data URL prefix */
+  data: string;
+};
+
+/**
+ * quick = short reply first; detailed = full step-by-step
+ */
+export type SendOpenaiMessageBodyAnswerMode =
+  (typeof SendOpenaiMessageBodyAnswerMode)[keyof typeof SendOpenaiMessageBodyAnswerMode];
+
+export const SendOpenaiMessageBodyAnswerMode = {
+  quick: "quick",
+  detailed: "detailed",
+} as const;
+
 export interface SendOpenaiMessageBody {
+  /** Message text; may be empty when images are provided */
   content: string;
+  /** Optional photos for the assistant to look at (vision) */
+  images?: OpenaiImagePart[];
+  /** Optional PDFs; text is extracted server-side */
+  documents?: SendOpenaiMessageBodyDocumentsItem[];
+  /** quick = short reply first; detailed = full step-by-step */
+  answerMode?: SendOpenaiMessageBodyAnswerMode;
+  /** When true, the stream may end with suggested follow-up questions */
+  suggestFollowUps?: boolean;
+  userProfile?: OpenaiUserProfile;
 }
 
 export interface SendOpenaiVoiceMessageBody {
@@ -39,6 +157,7 @@ export interface SendOpenaiVoiceMessageBody {
 export interface OpenaiConversationWithMessages {
   id: number;
   title: string;
+  summary?: string | null;
   createdAt: string;
   messages: OpenaiMessage[];
 }
