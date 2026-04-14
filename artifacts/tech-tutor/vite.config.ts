@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
@@ -25,6 +25,31 @@ if (!basePath) {
     "BASE_PATH environment variable is required but was not provided.",
   );
 }
+
+/** Forward /api (and /<base>/api) to the Express API server during dev / preview. */
+const apiProxyTarget =
+  process.env.VITE_DEV_API_PROXY ??
+  process.env.API_PROXY_TARGET ??
+  `http://127.0.0.1:${process.env.API_SERVER_PORT ?? "8080"}`;
+
+const trimmedBase =
+  basePath === "/" ? "" : basePath.replace(/\/+$/, "");
+
+const apiProxyKey = trimmedBase ? `${trimmedBase}/api` : "/api";
+
+const apiProxy: ProxyOptions = {
+  target: apiProxyTarget,
+  changeOrigin: true,
+  secure: false,
+  ...(trimmedBase
+    ? {
+        rewrite: (p: string) =>
+          p.startsWith(`${trimmedBase}/api`)
+            ? p.slice(trimmedBase.length)
+            : p,
+      }
+    : {}),
+};
 
 export default defineConfig({
   base: basePath,
@@ -66,10 +91,16 @@ export default defineConfig({
       strict: true,
       deny: ["**/.*"],
     },
+    proxy: {
+      [apiProxyKey]: apiProxy,
+    },
   },
   preview: {
     port,
     host: "0.0.0.0",
     allowedHosts: true,
+    proxy: {
+      [apiProxyKey]: apiProxy,
+    },
   },
 });
