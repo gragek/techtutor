@@ -617,13 +617,20 @@ export default function Ask() {
                   {msg.role === "user" && !!msg.attachments?.length && (
                     <div className="flex flex-wrap gap-2 mb-3">
                       {msg.attachments.map((a, i) =>
-                        a.type === "image" ? (
+                        a.type === "image" && a.data ? (
                           <img
                             key={i}
                             src={`data:${a.mediaType};base64,${a.data}`}
                             alt=""
                             className="max-h-44 rounded-lg border border-primary-foreground/20 object-contain bg-primary-foreground/10"
                           />
+                        ) : a.type === "image" ? (
+                          <span
+                            key={i}
+                            className="text-sm opacity-80 rounded-lg border border-dashed border-primary-foreground/30 px-2 py-1"
+                          >
+                            Image unavailable
+                          </span>
                         ) : (
                           <div
                             key={i}

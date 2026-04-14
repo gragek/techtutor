@@ -1,5 +1,11 @@
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import ReactMarkdown, {
+  defaultUrlTransform,
+  type UrlTransform,
+} from "react-markdown";
 import remarkGfm from "remark-gfm";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
+import { defaultSchema, type Schema } from "hast-util-sanitize";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -8,17 +14,43 @@ type ChatMarkdownProps = {
   className?: string;
 };
 
-/** react-markdown strips unknown URL schemes; OpenAI often returns data:image base64 for generated or inline images. */
-const SAFE_DATA_IMAGE_PREFIX =
-  /^data:image\/(jpeg|jpg|png|gif|webp|avif);base64,/i;
+/**
+ * react-markdown strips unknown URL schemes; models often emit data:image base64.
+ * Allow raster data URLs (not SVG — scriptable). Accept optional charset before ;base64,
+ */
+function isSafeRasterDataImageUrl(url: string): boolean {
+  const u = url.trim();
+  const lower = u.toLowerCase();
+  if (!lower.startsWith("data:image/")) return false;
+  if (lower.includes("svg")) return false;
+  return /;base64,/i.test(u);
+}
 
-function chatUrlTransform(url: string, key: string): string {
+const chatUrlTransform: UrlTransform = (url) => {
   const trimmed = url.trim();
-  if (SAFE_DATA_IMAGE_PREFIX.test(trimmed)) {
+  if (isSafeRasterDataImageUrl(trimmed)) {
     return trimmed;
   }
-  return defaultUrlTransform(url, key);
+  return defaultUrlTransform(url);
+};
+
+/** Models sometimes break image URLs across lines; commonmark treats that as not an image. */
+function normalizeMarkdownMedia(md: string): string {
+  return md.replace(/!\[([^\]]*)\]\(\s*([\s\S]*?)\s*\)/g, (full, alt: string, url: string) => {
+    const cleaned = url.replace(/\s+/g, "").trim();
+    if (!cleaned) return full;
+    return `![${alt}](${cleaned})`;
+  });
 }
+
+const chatSanitizeSchema: Schema = {
+  ...defaultSchema,
+  protocols: {
+    ...defaultSchema.protocols,
+    src: [...(defaultSchema.protocols?.src ?? ["http", "https"]), "data"],
+  },
+  tagNames: [...(defaultSchema.tagNames ?? []), "figure", "figcaption"],
+};
 
 function ImageBlock({
   src,
@@ -64,13 +96,15 @@ function ImageBlock({
       loading="lazy"
       decoding="async"
       referrerPolicy={isData ? undefined : "no-referrer"}
-      className="max-w-full rounded-lg border shadow-sm h-auto"
+      className="max-w-full rounded-lg border shadow-sm h-auto my-2"
       onError={() => setBroken(true)}
     />
   );
 }
 
 export function ChatMarkdown({ children, className }: ChatMarkdownProps) {
+  const source = normalizeMarkdownMedia(children);
+
   return (
     <div
       className={cn(
@@ -78,11 +112,13 @@ export function ChatMarkdown({ children, className }: ChatMarkdownProps) {
         "prose-headings:font-serif prose-headings:text-foreground prose-p:text-foreground",
         "prose-a:text-primary prose-strong:text-foreground",
         "prose-table:text-base prose-th:px-2 prose-td:px-2",
+        "prose-img:max-w-full prose-img:h-auto",
         className,
       )}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, chatSanitizeSchema]]}
         urlTransform={chatUrlTransform}
         components={{
           a: ({ href, children: c, node: _n, ...rest }) => (
@@ -95,7 +131,7 @@ export function ChatMarkdown({ children, className }: ChatMarkdownProps) {
           ),
         }}
       >
-        {children}
+        {source}
       </ReactMarkdown>
     </div>
   );
