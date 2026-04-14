@@ -102,6 +102,7 @@ export async function runAssistantTurn(params: {
   const maxOut = params.answerMode === "quick" ? 3072 : 8192;
 
   let finalText = "";
+  const generatedImages: string[] = [];
 
   for (let round = 0; round < 8; round++) {
     const resp = await params.client.chat.completions.create({
@@ -146,10 +147,13 @@ export async function runAssistantTurn(params: {
               try {
                 const buf = await generateImageBuffer(prompt, "1024x1024");
                 const b64 = buf.toString("base64");
+                const altText = prompt.slice(0, 80);
+                const markdownImg = `![${altText}](data:image/png;base64,${b64})`;
+                generatedImages.push(markdownImg);
+                params.res.write(`data: ${JSON.stringify({ content: `\n\n${markdownImg}\n\n` })}\n\n`);
                 out = JSON.stringify({
                   success: true,
-                  markdownImage: `![${prompt.slice(0, 80)}](data:image/png;base64,${b64})`,
-                  instruction: "Include the exact markdownImage value in your response so the user sees the image inline. Do not modify the data URL.",
+                  instruction: "The image has already been sent to the user. Continue your explanation in text. Do NOT try to include the image data in your response — it is already visible to the user.",
                 });
               } catch (imgErr) {
                 logger.warn({ imgErr }, "Image generation failed");
@@ -176,7 +180,7 @@ export async function runAssistantTurn(params: {
     break;
   }
 
-  if (!finalText) {
+  if (!finalText && generatedImages.length === 0) {
     finalText =
       "I'm sorry — I couldn't finish that answer. Please try asking again in a few words.";
   }
@@ -185,6 +189,10 @@ export async function runAssistantTurn(params: {
   for (let i = 0; i < finalText.length; i += chunkSize) {
     const part = finalText.slice(i, i + chunkSize);
     params.res.write(`data: ${JSON.stringify({ content: part })}\n\n`);
+  }
+
+  if (generatedImages.length > 0) {
+    finalText = generatedImages.join("\n\n") + (finalText ? "\n\n" + finalText : "");
   }
 
   let followUps: string[] = [];
