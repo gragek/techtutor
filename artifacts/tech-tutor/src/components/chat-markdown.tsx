@@ -100,6 +100,16 @@ const chatSanitizeSchema: Schema = {
     src: [...(defaultSchema.protocols?.src ?? ["http", "https"]), "data"],
   },
   tagNames: [...(defaultSchema.tagNames ?? []), "figure", "figcaption"],
+  attributes: {
+    ...defaultSchema.attributes,
+    img: [
+      ...(defaultSchema.attributes?.img ?? []),
+      "className",
+      "class",
+      "loading",
+      "decoding",
+    ],
+  },
 };
 
 function ImageBlock({

@@ -147,10 +147,10 @@ export async function runAssistantTurn(params: {
               try {
                 const buf = await generateImageBuffer(prompt, "1024x1024");
                 const b64 = buf.toString("base64");
+                const dataUrl = `data:image/png;base64,${b64}`;
                 const altText = prompt.slice(0, 80);
-                const markdownImg = `![${altText}](data:image/png;base64,${b64})`;
-                generatedImages.push(markdownImg);
-                params.res.write(`data: ${JSON.stringify({ content: `\n\n${markdownImg}\n\n` })}\n\n`);
+                generatedImages.push(`![${altText}](${dataUrl})`);
+                params.res.write(`data: ${JSON.stringify({ image: dataUrl, imageAlt: altText })}\n\n`);
                 out = JSON.stringify({
                   success: true,
                   instruction: "The image has already been sent to the user. Continue your explanation in text. Do NOT try to include the image data in your response — it is already visible to the user.",

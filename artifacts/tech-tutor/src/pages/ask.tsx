@@ -71,6 +71,8 @@ function fileToDataUrlPart(file: File): Promise<{ mediaType: string; data: strin
 
 function stripMarkdownForTts(text: string): string {
   return text
+    .replace(/<!--IMG:\d+-->/g, "")
+    .replace(/!\[[^\]]*]\(data:image\/[^)]*\)/g, "")
     .replace(/!\[[^\]]*]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)]\([^)]*\)/g, "$1")
     .replace(/[`>*_#|~-]/g, " ")
@@ -103,6 +105,79 @@ function mapApiAttachments(raw: unknown[] | null | undefined): Att[] | null {
   });
 }
 
+const IMG_PLACEHOLDER_RE = /<!--IMG:(\d+)-->/g;
+const MD_DATA_IMAGE_RE = /!\[([^\]]*)\]\(data:image\/[^)]+\)/g;
+
+function splitContentIntoParts(
+  content: string,
+  images: { src: string; alt: string }[],
+): { type: "text" | "image"; value: string; alt?: string }[] {
+  const combinedRe = /(?:<!--IMG:(\d+)-->|!\[([^\]]*)\]\((data:image\/[^)]+)\))/g;
+  const parts: { type: "text" | "image"; value: string; alt?: string }[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = combinedRe.exec(content)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ type: "text", value: content.slice(lastIndex, match.index) });
+    }
+    if (match[1] !== undefined) {
+      const imgIdx = parseInt(match[1], 10);
+      if (images[imgIdx]) {
+        parts.push({ type: "image", value: images[imgIdx].src, alt: images[imgIdx].alt });
+      }
+    } else if (match[3]) {
+      parts.push({ type: "image", value: match[3], alt: match[2] || "Generated image" });
+    }
+    lastIndex = combinedRe.lastIndex;
+  }
+  if (lastIndex < content.length) {
+    parts.push({ type: "text", value: content.slice(lastIndex) });
+  }
+  return parts;
+}
+
+function ContentWithImages({
+  content,
+  images = [],
+  className,
+  variant,
+}: {
+  content: string;
+  images?: { src: string; alt: string }[];
+  className?: string;
+  variant?: "default" | "user";
+}) {
+  const parts = splitContentIntoParts(content, images);
+
+  if (parts.length === 0 || (parts.length === 1 && parts[0].type === "text")) {
+    return <ChatMarkdown className={className} variant={variant}>{content}</ChatMarkdown>;
+  }
+
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.type === "image" ? (
+          <img
+            key={i}
+            src={part.value}
+            alt={part.alt ?? "Generated image"}
+            className="max-w-full rounded-lg border shadow-sm h-auto my-3"
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          part.value.trim() ? (
+            <ChatMarkdown key={i} className={className} variant={variant}>
+              {part.value}
+            </ChatMarkdown>
+          ) : null
+        ),
+      )}
+    </>
+  );
+}
+
 export default function Ask() {
   const [, params] = useRoute("/ask/:id");
   const [, setLocation] = useLocation();
@@ -132,6 +207,7 @@ export default function Ask() {
   const [messages, setMessages] = useState<ChatRow[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [currentStreamMessage, setCurrentStreamMessage] = useState("");
+  const [streamImageList, setStreamImageList] = useState<{ src: string; alt: string }[]>([]);
   const [followUpSuggestions, setFollowUpSuggestions] = useState<string[]>([]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -453,6 +529,8 @@ export default function Ask() {
 
       let fullAssistantMessage = "";
       let buffer = "";
+      const streamImages: { src: string; alt: string }[] = [];
+      setStreamImageList([]);
 
       while (true) {
         const { value, done } = await reader.read();
@@ -469,9 +547,18 @@ export default function Ask() {
             try {
               const data = JSON.parse(dataStr) as {
                 content?: string;
+                image?: string;
+                imageAlt?: string;
                 done?: boolean;
                 followUps?: string[];
               };
+              if (data.image) {
+                const imgPlaceholder = `\n\n<!--IMG:${streamImages.length}-->\n\n`;
+                streamImages.push({ src: data.image, alt: data.imageAlt ?? "Generated image" });
+                fullAssistantMessage += imgPlaceholder;
+                setStreamImageList([...streamImages]);
+                setCurrentStreamMessage(fullAssistantMessage);
+              }
               if (data.content) {
                 fullAssistantMessage += data.content;
                 setCurrentStreamMessage(fullAssistantMessage);
@@ -512,6 +599,7 @@ export default function Ask() {
     } finally {
       setIsStreaming(false);
       setCurrentStreamMessage("");
+      setStreamImageList([]);
     }
   };
 
@@ -658,7 +746,7 @@ export default function Ask() {
                       </ChatMarkdown>
                     ) : null
                   ) : (
-                    <ChatMarkdown className="text-lg leading-relaxed">{msg.content}</ChatMarkdown>
+                    <ContentWithImages content={msg.content} className="text-lg leading-relaxed" />
                   )}
 
                   {msg.role === "assistant" && (typeof msg.id === "number" || ttsEnabled) && (
@@ -718,7 +806,7 @@ export default function Ask() {
               <div className="flex w-full justify-start">
                 <div className="max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-4 bg-card border shadow-sm">
                   <div className="relative text-lg leading-relaxed">
-                    <ChatMarkdown>{currentStreamMessage}</ChatMarkdown>
+                    <ContentWithImages content={currentStreamMessage} images={streamImageList} />
                     <span className="inline-block w-2 h-5 ml-1 align-middle bg-primary animate-pulse" />
                   </div>
                 </div>
