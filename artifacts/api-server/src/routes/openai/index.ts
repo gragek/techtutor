@@ -39,6 +39,11 @@ import {
   clientFacingAssistantError,
   logAssistantFailure,
 } from "../../lib/openai-route-errors";
+import {
+  isObviousOffTopic,
+  OFF_TOPIC_CANNED_REPLY,
+  streamCannedAssistantReply,
+} from "../../lib/off-topic-gate";
 
 const router: IRouter = Router();
 
@@ -384,6 +389,26 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
 
   const historyTrimmed = trimHistoryRows(historyFull);
 
+  const client = getClient(req);
+
+  if (text.trim().length > 0) {
+    const offTopic = await isObviousOffTopic(client, text);
+    if (offTopic) {
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      streamCannedAssistantReply(res, OFF_TOPIC_CANNED_REPLY, []);
+      await db.insert(messages).values({
+        conversationId: params.data.id,
+        role: "assistant",
+        content: OFF_TOPIC_CANNED_REPLY,
+      });
+      const nextCount = historyFull.length + 1;
+      scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
+      return;
+    }
+  }
+
   const profile = body.data.userProfile as UserProfilePayload | undefined;
   const systemPrompt = buildSystemPrompt({
     answerMode: body.data.answerMode,
@@ -400,7 +425,6 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
 
-  const client = getClient(req);
   const model = pickChatModel({
     hasImages: imageAttachments.length > 0,
     hasPdf: pdfAttachments.length > 0,
