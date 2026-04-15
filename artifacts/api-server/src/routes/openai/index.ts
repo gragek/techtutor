@@ -34,6 +34,11 @@ import { dbRowToChatParam } from "../../lib/openai-messages";
 import { messageForClient } from "../../lib/message-serializer";
 import { extractPdfTextFromBase64 } from "../../lib/pdf-extract";
 import { openai } from "@workspace/integrations-openai-ai-server";
+import { logger } from "../../lib/logger";
+import {
+  clientFacingAssistantError,
+  logAssistantFailure,
+} from "../../lib/openai-route-errors";
 
 const router: IRouter = Router();
 
@@ -359,12 +364,17 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     (imageAttachments.length ? "📷 Shared a photo" : "") ||
     (pdfAttachments.length ? "📄 Shared a PDF document" : "");
 
-  await db.insert(messages).values({
-    conversationId: params.data.id,
-    role: "user",
-    content: displayContent,
-    attachments: combinedAttachments,
-  });
+  const [userMessageRow] = await db
+    .insert(messages)
+    .values({
+      conversationId: params.data.id,
+      role: "user",
+      content: displayContent,
+      attachments: combinedAttachments,
+    })
+    .returning({ id: messages.id });
+
+  const userMessageId = userMessageRow?.id;
 
   const historyFull = await db
     .select()
@@ -398,27 +408,43 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     messageLength: text.length,
   });
 
-  const { fullResponse, followUps } = await runAssistantTurn({
-    client,
-    model,
-    messages: chatMessages,
-    res,
-    suggestFollowUps: body.data.suggestFollowUps !== false,
-    userQuestionPreview: text || displayContent,
-    answerMode: body.data.answerMode,
-  });
+  try {
+    const { fullResponse, followUps } = await runAssistantTurn({
+      client,
+      model,
+      messages: chatMessages,
+      res,
+      suggestFollowUps: body.data.suggestFollowUps !== false,
+      userQuestionPreview: text || displayContent,
+      answerMode: body.data.answerMode,
+    });
 
-  await db.insert(messages).values({
-    conversationId: params.data.id,
-    role: "assistant",
-    content: fullResponse,
-  });
+    await db.insert(messages).values({
+      conversationId: params.data.id,
+      role: "assistant",
+      content: fullResponse,
+    });
 
-  const nextCount = historyFull.length + 1;
-  scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
+    const nextCount = historyFull.length + 1;
+    scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
 
-  res.write(`data: ${JSON.stringify({ done: true, followUps })}\n\n`);
-  res.end();
+    res.write(`data: ${JSON.stringify({ done: true, followUps })}\n\n`);
+    res.end();
+  } catch (err) {
+    logAssistantFailure(logger, err);
+    if (!res.headersSent && userMessageId != null) {
+      await db.delete(messages).where(eq(messages.id, userMessageId));
+    }
+    if (res.headersSent) {
+      try {
+        res.end();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    res.status(502).json({ error: clientFacingAssistantError(err) });
+  }
 });
 
 router.post("/openai/tts", openaiCostLimiter, async (req, res): Promise<void> => {

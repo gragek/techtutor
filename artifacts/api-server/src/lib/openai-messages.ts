@@ -1,9 +1,15 @@
 import type { Message, MessageAttachment } from "@workspace/db";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 
+function stripBase64Images(text: string): string {
+  return text
+    .replace(/!\[[^\]]*\]\(data:image\/[^)]+\)/g, "[generated image]")
+    .replace(/<!--IMG:\d+-->/g, "");
+}
+
 export function dbRowToChatParam(row: Message): ChatCompletionMessageParam {
   if (row.role === "assistant") {
-    return { role: "assistant", content: row.content };
+    return { role: "assistant", content: stripBase64Images(row.content) };
   }
 
   const atts = row.attachments ?? [];

@@ -52,6 +52,26 @@ type ChatRow = {
   userFeedback?: number | null;
 };
 
+async function readHttpErrorDetail(response: Response): Promise<string> {
+  const ct = response.headers.get("content-type") ?? "";
+  try {
+    if (ct.includes("application/json")) {
+      const j = (await response.json()) as { error?: unknown };
+      if (typeof j?.error === "string" && j.error.trim()) {
+        return j.error.trim();
+      }
+    } else {
+      const text = (await response.text()).trim();
+      if (text.length > 0 && text.length <= 400) {
+        return text;
+      }
+    }
+  } catch {
+    /* ignore parse failures */
+  }
+  return `Request failed (${response.status}).`;
+}
+
 function fileToDataUrlPart(file: File): Promise<{ mediaType: string; data: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -521,8 +541,19 @@ export default function Ask() {
         },
       );
 
-      if (!response.ok) throw new Error("Failed to send message");
-      if (!response.body) throw new Error("No response body");
+      if (!response.ok) {
+        const detail = await readHttpErrorDetail(response);
+        const title =
+          response.status === 429
+            ? "Too many requests"
+            : response.status >= 500
+              ? "Assistant unavailable"
+              : "Could not send message";
+        toast({ title, description: detail, variant: "destructive" });
+        setMessages((prev) => prev.filter((m) => m.id !== tempUserMsgId));
+        return;
+      }
+      if (!response.body) throw new Error("No response body from server");
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder("utf-8");
@@ -590,9 +621,18 @@ export default function Ask() {
       queryClient.invalidateQueries({ queryKey: getListOpenaiMessagesQueryKey(activeConvId) });
     } catch (error) {
       console.error("Send error:", error);
+      const msg = error instanceof Error ? error.message : String(error);
+      const isLikelyNetwork =
+        msg === "Failed to fetch" ||
+        msg.includes("NetworkError") ||
+        msg.includes("Network request failed") ||
+        msg.includes("Load failed") ||
+        msg.toLowerCase().includes("fetch failed");
       toast({
-        title: "Connection error",
-        description: "I had trouble connecting. Please try again.",
+        title: isLikelyNetwork ? "Connection error" : "Something went wrong",
+        description: isLikelyNetwork
+          ? "I could not reach the server. Check that the app is running and try again."
+          : msg,
         variant: "destructive",
       });
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMsgId));
