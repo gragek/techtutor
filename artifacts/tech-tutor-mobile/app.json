@@ -14,9 +14,19 @@
       "backgroundColor": "#faf8f5"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "TechTutor uses speech recognition to turn your voice into text.",
+        "NSMicrophoneUsageDescription": "TechTutor uses the microphone so you can speak your question."
+      },
+      "bundleIdentifier": "com.anonymous.techtutormobile"
     },
-    "android": {},
+    "android": {
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.anonymous.techtutormobile"
+    },
     "web": {
       "favicon": "./assets/images/icon.png"
     },
@@ -34,6 +44,13 @@
         {
           "photosPermission": "TechTutor lets you attach a photo of your screen so the assistant can help.",
           "cameraPermission": "TechTutor uses the camera so you can take a photo of your screen for help."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "TechTutor uses the microphone so you can speak your question.",
+          "speechRecognitionPermission": "TechTutor uses speech recognition to turn your voice into text."
         }
       ]
     ],
