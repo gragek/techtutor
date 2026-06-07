@@ -12,8 +12,8 @@ export type OffTopicGateMode = "off" | "relaxed" | "strict";
 
 /**
  * - off: no pre-filter.
- * - relaxed (default): block only clearly non-tech messages; vintage/legacy electronics stay in scope.
- * - strict: same scope rules, classifier must be confident (still fails open on API errors).
+ * - relaxed: block only clearly non-tech messages; vintage/legacy electronics stay in scope.
+ * - strict (default): same scope rules with a tighter classifier prompt.
  */
 export function getOffTopicGateMode(): OffTopicGateMode {
   if (
@@ -23,9 +23,9 @@ export function getOffTopicGateMode(): OffTopicGateMode {
     return "off";
   }
   const raw = process.env.OFF_TOPIC_GATE?.trim().toLowerCase();
-  if (raw === "strict") return "strict";
+  if (raw === "relaxed") return "relaxed";
   if (raw === "off") return "off";
-  return "relaxed";
+  return "strict";
 }
 
 /** Fast path: clearly technology or vintage consumer electronics — never pre-block. */
@@ -36,14 +36,61 @@ export function isLikelyInScopeTechQuestion(text: string): boolean {
   const legacyBrands =
     /\b(quasar|commodore|atari|ti-99|ibm pc|apple ii|macintosh classic|palm pilot|blackberry|motorola flip)\b/;
   const howToTech =
-    /\b(wifi|wi-fi|email|password|smartphone|iphone|android|tablet|computer|laptop|printer|router|modem|streaming|zoom|facetime|bluetooth|usb|app store|google play)\b/;
+    /\b(wifi|wi-fi|email|password|smartphone|iphone|ipad|android|tablet|computer|laptop|printer|router|modem|streaming|zoom|facetime|bluetooth|usb|app store|google play|browser|website|cloud|download|install|update)\b/;
+  const deviceSettings =
+    /\b(settings|notification|battery|charging|backup|icloud|screen time|pairing|bluetooth pair|home screen|lock screen)\b/;
+  const scamSafety =
+    /\b(scam|phishing|spam call|fraud|virus|malware|password reset|two.factor|2fa|identity theft)\b/;
+  const mediaTech =
+    /\b(netflix|hulu|disney\+|youtube|spotify|roku|fire stick|chromecast|apple tv|smart tv|kindle)\b/;
   const whatWasTech =
     /\bwhat\s+was\b/.test(t) &&
     /\b(brand|company|maker|electronics|vcr|tv|television|computer|phone|console|camera|radio|stereo|tape|disc)\b/.test(
       t,
     );
 
-  return vintageGear.test(t) || legacyBrands.test(t) || howToTech.test(t) || whatWasTech;
+  return (
+    vintageGear.test(t) ||
+    legacyBrands.test(t) ||
+    howToTech.test(t) ||
+    deviceSettings.test(t) ||
+    scamSafety.test(t) ||
+    mediaTech.test(t) ||
+    whatWasTech
+  );
+}
+
+/** Fast path: clearly off-topic — block without a classifier call. */
+export function isLikelyOffTopic(text: string): boolean {
+  if (isLikelyInScopeTechQuestion(text)) return false;
+
+  const t = text.toLowerCase().trim();
+  if (t.length < 3) return false;
+
+  const sportsOnly =
+    /\b(who won|final score|touchdown|home run|world cup|super bowl|nba finals|march madness|playoff bracket)\b/;
+  const celebrity =
+    /\b(celebrity gossip|kardashian|taylor swift album|hollywood drama|who is dating)\b/;
+  const politics =
+    /\b(election results|vote for president|congressional race|democrat vs republican|political party platform)\b/;
+  const religion =
+    /\b(bible verse meaning|church doctrine|religious debate|convert me to)\b/;
+  const pureHomework =
+    /\b(solve for x|find the derivative|integral of|what is the capital of|balance this equation)\b/;
+  const medicalLegal =
+    /\b(diagnose my|prescription dosage|should i sue|legal advice for my case|am i having a heart attack)\b/;
+  const casualOnly =
+    /^(hi|hello|hey|how are you|good morning|good afternoon|good evening|thank you|thanks|bye|goodbye)\s*[!.?]*$/i;
+
+  return (
+    sportsOnly.test(t) ||
+    celebrity.test(t) ||
+    politics.test(t) ||
+    religion.test(t) ||
+    pureHomework.test(t) ||
+    medicalLegal.test(t) ||
+    casualOnly.test(t)
+  );
 }
 
 const GATE_SYSTEM_RELAXED = `You gate user messages for "TechTutor", which helps with technology — including modern devices AND vintage/legacy consumer electronics (VCRs, CRT TVs, old brands, tapes, remotes, camcorders, etc.). Many users are older adults asking about gear from the 1970s–2000s.
@@ -98,6 +145,7 @@ export async function isObviousOffTopic(
   if (!trimmed) return false;
 
   if (isLikelyInScopeTechQuestion(trimmed)) return false;
+  if (isLikelyOffTopic(trimmed)) return true;
 
   const model = process.env.OPENAI_OFFTOPIC_MODEL ?? "gpt-4o-mini";
   const system =

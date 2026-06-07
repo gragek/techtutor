@@ -27,6 +27,7 @@ import {
 import { assertUserTextAllowed } from "../../lib/moderation";
 import { openaiCostLimiter, openaiBulkHistoryLimiter } from "../../middleware/rate-limit";
 import { buildSystemPrompt, type UserProfilePayload } from "../../lib/chat-prompt";
+import { searchHelpTopics } from "../../lib/faq-search";
 import {
   pickChatModel,
   runAssistantTurn,
@@ -449,12 +450,31 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     return;
   }
 
-  if (text) {
-    await assertUserTextAllowed(text);
+  const client = getClient(req);
+  const faqPrefetchPromise = text.trim()
+    ? searchHelpTopics(text)
+    : Promise.resolve([]);
+  const offTopicPromise =
+    text.trim().length > 0 ? isObviousOffTopic(client, text) : Promise.resolve(false);
+
+  try {
+    await Promise.all([
+      ...(text ? [assertUserTextAllowed(text)] : []),
+      ...pdfAttachments.map((p) =>
+        assertUserTextAllowed(p.extractedText.slice(0, 8000)),
+      ),
+      offTopicPromise,
+    ]);
+  } catch (e) {
+    const err = e as Error & { status?: number; code?: string };
+    if (err.status === 400) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    throw e;
   }
-  for (const p of pdfAttachments) {
-    await assertUserTextAllowed(p.extractedText.slice(0, 8000));
-  }
+
+  const offTopic = await offTopicPromise;
 
   const auth = getAuthContext(req);
   const conversation = await getOwnedConversation(auth, params.data.id);
@@ -494,40 +514,38 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
 
   const historyTrimmed = trimHistoryRows(historyFull);
 
-  const client = getClient(req);
-
-  if (text.trim().length > 0) {
+  if (offTopic) {
     const offTopicStarted = Date.now();
-    const offTopic = await isObviousOffTopic(client, text);
-    if (offTopic) {
-      res.setHeader("Content-Type", "text/event-stream");
-      res.setHeader("Cache-Control", "no-cache");
-      res.setHeader("Connection", "keep-alive");
-      streamCannedAssistantReply(res, OFF_TOPIC_CANNED_REPLY, []);
-      await db.insert(messages).values({
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    streamCannedAssistantReply(res, OFF_TOPIC_CANNED_REPLY, []);
+    await db.insert(messages).values({
+      conversationId: params.data.id,
+      role: "assistant",
+      content: OFF_TOPIC_CANNED_REPLY,
+    });
+    const nextCount = historyFull.length + 1;
+    scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
+    logger.info(
+      {
         conversationId: params.data.id,
-        role: "assistant",
-        content: OFF_TOPIC_CANNED_REPLY,
-      });
-      const nextCount = historyFull.length + 1;
-      scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
-      logger.info(
-        {
-          conversationId: params.data.id,
-          durationMs: Date.now() - offTopicStarted,
-          path: "off_topic_canned",
-        },
-        "assistant reply completed",
-      );
-      return;
-    }
+        durationMs: Date.now() - offTopicStarted,
+        path: "off_topic_canned",
+      },
+      "assistant reply completed",
+    );
+    return;
   }
+
+  const [faqPrefetch] = await Promise.all([faqPrefetchPromise]);
 
   const profile = body.data.userProfile as UserProfilePayload | undefined;
   const systemPrompt = buildSystemPrompt({
     answerMode: body.data.answerMode,
     conversationSummary: conversation.summary,
     userProfile: profile,
+    faqPrefetch,
   });
 
   const chatMessages = [
@@ -548,7 +566,7 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
 
   const turnStarted = Date.now();
   try {
-    const { fullResponse, followUps } = await runAssistantTurn({
+    const { fullResponse } = await runAssistantTurn({
       client,
       model,
       messages: chatMessages,
@@ -567,7 +585,6 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     const nextCount = historyFull.length + 1;
     scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
 
-    res.write(`data: ${JSON.stringify({ done: true, followUps })}\n\n`);
     res.end();
     logger.info(
       {

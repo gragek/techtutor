@@ -18,9 +18,11 @@ function numEnv(name: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-const MAX_CONTEXT_MESSAGES = numEnv("CHAT_MAX_CONTEXT_MESSAGES", 20);
-const MAX_OUT_QUICK = numEnv("CHAT_MAX_OUTPUT_TOKENS_QUICK", 3072);
+const MAX_CONTEXT_MESSAGES = numEnv("CHAT_MAX_CONTEXT_MESSAGES", 16);
+const MAX_TOOL_ROUNDS = numEnv("CHAT_MAX_TOOL_ROUNDS", 4);
+const MAX_OUT_QUICK = numEnv("CHAT_MAX_OUTPUT_TOKENS_QUICK", 2048);
 const MAX_OUT_DETAILED = numEnv("CHAT_MAX_OUTPUT_TOKENS_DETAILED", 8192);
+const FAST_MODEL_MAX_CHARS = numEnv("CHAT_FAST_MODEL_MAX_CHARS", 200);
 
 const TOOLS: ChatCompletionTool[] = [
   {
@@ -75,6 +77,12 @@ const TOOLS: ChatCompletionTool[] = [
   },
 ];
 
+type AccumulatedToolCall = {
+  id: string;
+  name: string;
+  arguments: string;
+};
+
 export function pickChatModel(params: {
   hasImages: boolean;
   hasPdf: boolean;
@@ -91,13 +99,98 @@ export function pickChatModel(params: {
   }
   if (params.hasImages || params.hasPdf) return capable;
   if (params.answerMode === "detailed") return capable;
-  if (params.messageLength > 0 && params.messageLength < 120) return fast;
+  if (params.messageLength > 0 && params.messageLength < FAST_MODEL_MAX_CHARS) return fast;
   return capable;
 }
 
 export function trimHistoryRows<T extends { id: number }>(rows: T[]): T[] {
   if (rows.length <= MAX_CONTEXT_MESSAGES) return rows;
   return rows.slice(-MAX_CONTEXT_MESSAGES);
+}
+
+function writeSseContent(res: Response, text: string): void {
+  if (text) {
+    res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+  }
+}
+
+function accumulateToolCalls(
+  byIndex: Map<number, AccumulatedToolCall>,
+  deltaToolCalls: OpenAI.Chat.Completions.ChatCompletionChunk.Choice.Delta.ToolCall[] | undefined,
+): void {
+  if (!deltaToolCalls) return;
+  for (const tc of deltaToolCalls) {
+    const idx = tc.index;
+    let acc = byIndex.get(idx);
+    if (!acc) {
+      acc = { id: "", name: "", arguments: "" };
+      byIndex.set(idx, acc);
+    }
+    if (tc.id) acc.id = tc.id;
+    if (tc.function?.name) acc.name = tc.function.name;
+    if (tc.function?.arguments) acc.arguments += tc.function.arguments;
+  }
+}
+
+async function executeToolCall(
+  name: string,
+  args: Record<string, unknown>,
+  params: {
+    res: Response;
+    userQuestionPreview: string;
+    generatedImages: string[];
+  },
+): Promise<string> {
+  if (name === "search_help_topics") {
+    const q = String(args.query ?? "");
+    const hits = await searchHelpTopics(q);
+    return JSON.stringify({ topics: hits });
+  }
+  if (name === "get_help_topic") {
+    const id = Number(args.topic_id);
+    const t = await getHelpTopicDetail(id);
+    return t
+      ? JSON.stringify({
+          title: t.title,
+          category: t.category,
+          description: t.description,
+          steps: t.steps,
+        })
+      : JSON.stringify({ error: "Topic not found" });
+  }
+  if (name === "generate_image") {
+    const prompt = String(args.prompt ?? "");
+    if (!prompt.trim()) {
+      return JSON.stringify({ error: "prompt is required" });
+    }
+    if (!userExplicitlyRequestedGeneratedImage(params.userQuestionPreview)) {
+      return JSON.stringify({
+        error:
+          "Images are only generated when the user explicitly asks for a picture, diagram, drawing, or to see what something looks like. Reply in text only; suggest they ask if they want a visual.",
+      });
+    }
+    try {
+      const buf = await generateImageBuffer(prompt, "1024x1024");
+      const b64 = buf.toString("base64");
+      const dataUrl = `data:image/png;base64,${b64}`;
+      const altText = prompt.slice(0, 80);
+      params.generatedImages.push(`![${altText}](${dataUrl})`);
+      params.res.write(
+        `data: ${JSON.stringify({ image: dataUrl, imageAlt: altText })}\n\n`,
+      );
+      return JSON.stringify({
+        success: true,
+        instruction:
+          "The image has already been sent to the user. Continue your explanation in text. Do NOT try to include the image data in your response — it is already visible to the user.",
+      });
+    } catch (imgErr) {
+      logger.warn({ imgErr }, "Image generation failed");
+      return JSON.stringify({
+        error: "Image generation failed. Describe the concept in words instead.",
+      });
+    }
+  }
+  return "{}";
 }
 
 export async function runAssistantTurn(params: {
@@ -111,75 +204,57 @@ export async function runAssistantTurn(params: {
 }): Promise<{ fullResponse: string; followUps: string[] }> {
   const msgs: ChatCompletionMessageParam[] = [...params.messages];
   const maxOut = params.answerMode === "quick" ? MAX_OUT_QUICK : MAX_OUT_DETAILED;
-
-  let finalText = "";
   const generatedImages: string[] = [];
+  let streamedText = "";
 
-  for (let round = 0; round < 8; round++) {
-    const resp = await params.client.chat.completions.create({
+  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+    const stream = await params.client.chat.completions.create({
       model: params.model,
       max_completion_tokens: maxOut,
       messages: msgs,
       tools: TOOLS,
       tool_choice: "auto",
+      stream: true,
     });
 
-    const choice = resp.choices[0]?.message;
-    if (!choice) break;
+    let roundText = "";
+    const toolCallsByIndex = new Map<number, AccumulatedToolCall>();
 
-    const toolCalls = choice.tool_calls;
-    if (toolCalls?.length) {
-      msgs.push(choice);
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta;
+      if (delta?.content) {
+        roundText += delta.content;
+        streamedText += delta.content;
+        writeSseContent(params.res, delta.content);
+      }
+      accumulateToolCalls(toolCallsByIndex, delta.tool_calls);
+    }
+
+    const toolCalls = [...toolCallsByIndex.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, tc]) => tc)
+      .filter((tc) => tc.id && tc.name);
+
+    if (toolCalls.length > 0) {
+      msgs.push({
+        role: "assistant",
+        content: roundText || null,
+        tool_calls: toolCalls.map((tc) => ({
+          id: tc.id,
+          type: "function" as const,
+          function: { name: tc.name, arguments: tc.arguments },
+        })),
+      });
+
       for (const tc of toolCalls) {
-        if (tc.type !== "function") continue;
-        const name = tc.function.name;
         let out = "";
         try {
-          const args = JSON.parse(tc.function.arguments || "{}") as Record<string, unknown>;
-          if (name === "search_help_topics") {
-            const q = String(args.query ?? "");
-            const hits = await searchHelpTopics(q);
-            out = JSON.stringify({ topics: hits });
-          } else if (name === "get_help_topic") {
-            const id = Number(args.topic_id);
-            const t = await getHelpTopicDetail(id);
-            out = t
-              ? JSON.stringify({
-                  title: t.title,
-                  category: t.category,
-                  description: t.description,
-                  steps: t.steps,
-                })
-              : JSON.stringify({ error: "Topic not found" });
-          } else if (name === "generate_image") {
-            const prompt = String(args.prompt ?? "");
-            if (!prompt.trim()) {
-              out = JSON.stringify({ error: "prompt is required" });
-            } else if (!userExplicitlyRequestedGeneratedImage(params.userQuestionPreview)) {
-              out = JSON.stringify({
-                error:
-                  "Images are only generated when the user explicitly asks for a picture, diagram, drawing, or to see what something looks like. Reply in text only; suggest they ask if they want a visual.",
-              });
-            } else {
-              try {
-                const buf = await generateImageBuffer(prompt, "1024x1024");
-                const b64 = buf.toString("base64");
-                const dataUrl = `data:image/png;base64,${b64}`;
-                const altText = prompt.slice(0, 80);
-                generatedImages.push(`![${altText}](${dataUrl})`);
-                params.res.write(`data: ${JSON.stringify({ image: dataUrl, imageAlt: altText })}\n\n`);
-                out = JSON.stringify({
-                  success: true,
-                  instruction: "The image has already been sent to the user. Continue your explanation in text. Do NOT try to include the image data in your response — it is already visible to the user.",
-                });
-              } catch (imgErr) {
-                logger.warn({ imgErr }, "Image generation failed");
-                out = JSON.stringify({ error: "Image generation failed. Describe the concept in words instead." });
-              }
-            }
-          } else {
-            out = "{}";
-          }
+          const args = JSON.parse(tc.arguments || "{}") as Record<string, unknown>;
+          out = await executeToolCall(tc.name, args, {
+            res: params.res,
+            userQuestionPreview: params.userQuestionPreview,
+            generatedImages,
+          });
         } catch (e) {
           logger.warn({ e }, "tool execution error");
           out = JSON.stringify({ error: "tool_failed" });
@@ -193,29 +268,35 @@ export async function runAssistantTurn(params: {
       continue;
     }
 
-    finalText = choice.content?.trim() ?? "";
-    break;
+    if (roundText.trim()) {
+      break;
+    }
   }
 
+  let finalText = streamedText.trim();
   if (!finalText && generatedImages.length === 0) {
     finalText =
       "I'm sorry — I couldn't finish that answer. Please try asking again in a few words.";
-  }
-
-  const chunkSize = 72;
-  for (let i = 0; i < finalText.length; i += chunkSize) {
-    const part = finalText.slice(i, i + chunkSize);
-    params.res.write(`data: ${JSON.stringify({ content: part })}\n\n`);
+    writeSseContent(params.res, finalText);
   }
 
   if (generatedImages.length > 0) {
     finalText = generatedImages.join("\n\n") + (finalText ? "\n\n" + finalText : "");
   }
 
+  params.res.write(`data: ${JSON.stringify({ done: true, followUps: [] })}\n\n`);
+
   let followUps: string[] = [];
   if (params.suggestFollowUps !== false && finalText.length > 30) {
     try {
-      followUps = await generateFollowUps(params.client, params.userQuestionPreview, finalText);
+      followUps = await generateFollowUps(
+        params.client,
+        params.userQuestionPreview,
+        finalText,
+      );
+      if (followUps.length > 0) {
+        params.res.write(`data: ${JSON.stringify({ followUps })}\n\n`);
+      }
     } catch {
       followUps = [];
     }

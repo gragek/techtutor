@@ -38,7 +38,7 @@ export interface StreamHandlers {
 
 /**
  * POSTs a message to a conversation and consumes the Server-Sent Events stream.
- * Events: { content }, { image, imageAlt }, { done, followUps }.
+ * Events: { content }, { image, imageAlt }, { done }, { followUps }.
  */
 export async function streamAssistantReply(
   conversationId: number,
@@ -96,9 +96,10 @@ export async function streamAssistantReply(
         handlers.onImage?.(parsed.image, parsed.imageAlt);
       }
       if (parsed.done) {
-        handlers.onDone?.(
-          Array.isArray(parsed.followUps) ? parsed.followUps : [],
-        );
+        handlers.onDone?.([]);
+      }
+      if (Array.isArray(parsed.followUps) && parsed.followUps.length > 0) {
+        handlers.onDone?.(parsed.followUps);
       }
     } catch {
       // Ignore malformed SSE lines.

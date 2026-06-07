@@ -32,10 +32,18 @@ export type UserProfilePayload = {
   shareContextWithTutor?: boolean;
 };
 
+export type FaqPrefetchHit = {
+  id: number;
+  title: string;
+  category: string;
+  description: string;
+};
+
 export function buildSystemPrompt(opts: {
   answerMode?: "quick" | "detailed";
   conversationSummary?: string | null;
   userProfile?: UserProfilePayload | null;
+  faqPrefetch?: FaqPrefetchHit[];
 }): string {
   let prompt = BASE;
 
@@ -53,6 +61,13 @@ export function buildSystemPrompt(opts: {
 
   if (opts.conversationSummary?.trim()) {
     prompt += `\n\n## Earlier in this chat (summary)\n${opts.conversationSummary.trim()}`;
+  }
+
+  if (opts.faqPrefetch?.length) {
+    prompt += `\n\n## Matching help topics (preloaded — prefer get_help_topic with these ids over searching again)`;
+    for (const hit of opts.faqPrefetch.slice(0, 5)) {
+      prompt += `\n- id ${hit.id}: **${hit.title}** (${hit.category}) — ${hit.description.slice(0, 120)}`;
+    }
   }
 
   if (opts.answerMode === "quick") {

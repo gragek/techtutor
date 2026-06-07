@@ -683,10 +683,8 @@ export default function Ask() {
                 fullAssistantMessage += data.content;
                 setCurrentStreamMessage(fullAssistantMessage);
               }
-              if (data.done) {
-                if (Array.isArray(data.followUps)) {
-                  setFollowUpSuggestions(data.followUps.slice(0, 3));
-                }
+              if (Array.isArray(data.followUps) && data.followUps.length > 0) {
+                setFollowUpSuggestions(data.followUps.slice(0, 3));
               }
             } catch {
               console.error("Error parsing SSE data");
