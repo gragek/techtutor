@@ -74,7 +74,11 @@ export function ChatView({
   const appendTranscript = useCallback((transcript: string) => {
     setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
   }, []);
-  const { isListening, toggleListening } = useSpeechInput(appendTranscript);
+  const {
+    available: speechAvailable,
+    isListening,
+    toggleListening,
+  } = useSpeechInput(appendTranscript);
 
   const convIdRef = useRef<number | null>(conversationId ?? null);
   const autoSentRef = useRef(false);
@@ -335,24 +339,30 @@ export function ChatView({
         >
           <Feather name="camera" size={22} color={colors.primary} />
         </Pressable>
-        <Pressable
-          onPress={() => toggleListening()}
-          disabled={isStreaming}
-          style={[
-            styles.iconButton,
-            {
-              backgroundColor: isListening ? colors.destructive : colors.muted,
-            },
-          ]}
-          hitSlop={6}
-          accessibilityLabel={isListening ? "Stop listening" : "Speak your question"}
-        >
-          <Feather
-            name={isListening ? "square" : "mic"}
-            size={22}
-            color={isListening ? colors.destructiveForeground : colors.primary}
-          />
-        </Pressable>
+        {speechAvailable ? (
+          <Pressable
+            onPress={() => toggleListening()}
+            disabled={isStreaming}
+            style={[
+              styles.iconButton,
+              {
+                backgroundColor: isListening
+                  ? colors.destructive
+                  : colors.muted,
+              },
+            ]}
+            hitSlop={6}
+            accessibilityLabel={
+              isListening ? "Stop listening" : "Speak your question"
+            }
+          >
+            <Feather
+              name={isListening ? "square" : "mic"}
+              size={22}
+              color={isListening ? colors.destructiveForeground : colors.primary}
+            />
+          </Pressable>
+        ) : null}
 
         <TextInput
           value={input}
