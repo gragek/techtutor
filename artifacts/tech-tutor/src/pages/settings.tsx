@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useTheme } from "next-themes";
+import { Link } from "wouter";
 import {
   useSettingsStore,
   type SkillLevel,
@@ -11,12 +13,28 @@ import { Switch } from "@/components/ui/switch";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Volume2, Type, Trash2, Code2, Eye, EyeOff, Sparkles } from "lucide-react";
+import {
+  Volume2,
+  Type,
+  Trash2,
+  Code2,
+  Eye,
+  EyeOff,
+  Sparkles,
+  Loader2,
+  Sun,
+  Moon,
+  Monitor,
+  Shield,
+  User,
+} from "lucide-react";
+import { AccountSignIn } from "@/components/account-sign-in";
+import { fetchAnalyticsSummary, readFaqAdminToken, writeFaqAdminToken } from "@/lib/admin-api";
+import type { AnalyticsSummary } from "@workspace/api-client-react";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -26,9 +44,12 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { getListOpenaiConversationsQueryKey } from "@workspace/api-client-react";
+import { deleteAllOpenaiConversations, useListOpenaiConversations } from "@workspace/api-client-react";
+import { useRouteMeta } from "@/hooks/use-route-meta";
 
 export default function Settings() {
+  useRouteMeta("Settings");
+  const { theme, setTheme } = useTheme();
   const {
     fontSize,
     setFontSize,
@@ -54,22 +75,56 @@ export default function Settings() {
     setAnswerMode,
     suggestFollowUps,
     setSuggestFollowUps,
+    reduceMotion,
+    setReduceMotion,
   } = useSettingsStore();
   const [showKey, setShowKey] = useState(false);
+  const [faqAdminToken, setFaqAdminToken] = useState(() => readFaqAdminToken());
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { data: conversationsForPrivacy, isLoading: conversationsLoading } =
+    useListOpenaiConversations();
+  const hasConversationHistory = (conversationsForPrivacy?.length ?? 0) > 0;
 
   const handleClearHistory = async () => {
-    // We would ideally have a clear all endpoint, but since we don't,
-    // we can either leave this as a UI placeholder or iterate through all and delete.
-    // For now, we'll just show the success toast as a mockup of the functionality 
-    // since the task only asks to "clear conversation history" conceptually in settings.
-    
-    // In a real app we'd fetch all and delete one by one, or call a dedicated endpoint
-    toast({
-      title: "History Cleared",
-      description: "All your past conversations have been removed.",
-    });
+    setClearingAll(true);
+    const previousCount = conversationsForPrivacy?.length ?? 0;
+    try {
+      if (previousCount === 0) {
+        toast({
+          title: "Nothing to clear",
+          description: "You do not have any saved conversations yet.",
+        });
+        setClearDialogOpen(false);
+        return;
+      }
+      await deleteAllOpenaiConversations();
+      await queryClient.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey[0];
+          return typeof k === "string" && k.startsWith("/api/openai/conversations");
+        },
+      });
+      toast({
+        title: "History cleared",
+        description: `Removed ${previousCount} conversation${previousCount === 1 ? "" : "s"}.`,
+      });
+    } catch (e) {
+      toast({
+        variant: "destructive",
+        title: "Could not clear history",
+        description:
+          e instanceof Error ? e.message : "Check your connection and try again.",
+      });
+    } finally {
+      setClearingAll(false);
+      setClearDialogOpen(false);
+    }
   };
 
   return (
@@ -126,6 +181,84 @@ export default function Settings() {
                 <span className="text-2xl text-muted-foreground">Aa</span>
               </div>
             </RadioGroup>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-4">
+            <div className="flex items-center gap-3">
+              <div className="bg-primary/10 p-2 rounded-lg text-primary">
+                <Sun className="w-6 h-6" />
+              </div>
+              <div>
+                <CardTitle className="text-2xl font-serif">Appearance</CardTitle>
+                <CardDescription className="text-lg mt-1">
+                  Theme and motion preferences for easier reading.
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <RadioGroup
+              value={theme ?? "system"}
+              onValueChange={(val) => setTheme(val)}
+              className="grid gap-3"
+            >
+              {(
+                [
+                  ["light", "Light", Sun],
+                  ["dark", "Dark", Moon],
+                  ["system", "Match device", Monitor],
+                ] as const
+              ).map(([val, label, Icon]) => (
+                <div
+                  key={val}
+                  className="flex items-center border rounded-xl p-4 hover:bg-muted/50 cursor-pointer"
+                  onClick={() => setTheme(val)}
+                >
+                  <RadioGroupItem value={val} id={`theme-${val}`} className="w-6 h-6 mr-3" />
+                  <Label htmlFor={`theme-${val}`} className="text-lg cursor-pointer flex items-center gap-2">
+                    <Icon className="w-5 h-5 text-primary" aria-hidden />
+                    {label}
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+            <div className="flex items-center justify-between border rounded-xl p-4">
+              <div className="space-y-1 pr-6">
+                <Label className="text-xl cursor-pointer" htmlFor="reduce-motion">
+                  Reduce motion
+                </Label>
+                <p className="text-muted-foreground text-lg">
+                  Minimizes animations. Also respects your device&apos;s accessibility setting.
+                </p>
+              </div>
+              <Switch
+                id="reduce-motion"
+                checked={reduceMotion}
+                onCheckedChange={setReduceMotion}
+                className="scale-125"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-4">
+            <div className="flex items-center gap-3">
+              <div className="bg-primary/10 p-2 rounded-lg text-primary">
+                <User className="w-6 h-6" />
+              </div>
+              <div>
+                <CardTitle className="text-2xl font-serif">Your account</CardTitle>
+                <CardDescription className="text-lg mt-1">
+                  Sign in to sync conversation history across devices.
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <AccountSignIn />
           </CardContent>
         </Card>
 
@@ -382,6 +515,90 @@ export default function Settings() {
                     <span className="text-lg">Key configured</span>
                   </div>
                 )}
+                <div className="pt-4 border-t space-y-3">
+                  <Label className="text-lg" htmlFor="faq-admin-token">
+                    FAQ admin token
+                  </Label>
+                  <Input
+                    id="faq-admin-token"
+                    type="password"
+                    value={faqAdminToken}
+                    onChange={(e) => setFaqAdminToken(e.target.value)}
+                    onBlur={() => writeFaqAdminToken(faqAdminToken)}
+                    placeholder="Matches server FAQ_ADMIN_TOKEN"
+                    className="text-lg rounded-xl"
+                  />
+                  <Button variant="outline" className="rounded-xl" asChild>
+                    <Link href="/admin/guides">Manage guides</Link>
+                  </Button>
+                  <p className="text-muted-foreground text-base">
+                    Edit step-by-step topics. The server must have FAQ_ADMIN_TOKEN set.
+                  </p>
+                  <div className="pt-4 border-t space-y-3">
+                    <Label className="text-lg">Usage summary</Label>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="rounded-xl"
+                      disabled={analyticsLoading || !faqAdminToken.trim()}
+                      onClick={() => {
+                        setAnalyticsLoading(true);
+                        setAnalyticsError(null);
+                        void fetchAnalyticsSummary()
+                          .then((data) => {
+                            setAnalytics(data);
+                            toast({ title: "Analytics loaded" });
+                          })
+                          .catch((e: unknown) => {
+                            const msg = e instanceof Error ? e.message : "Could not load analytics";
+                            setAnalyticsError(msg);
+                            setAnalytics(null);
+                          })
+                          .finally(() => setAnalyticsLoading(false));
+                      }}
+                    >
+                      {analyticsLoading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                          Loading…
+                        </>
+                      ) : (
+                        "Load analytics"
+                      )}
+                    </Button>
+                    {analyticsError ? (
+                      <p className="text-destructive text-base">{analyticsError}</p>
+                    ) : null}
+                    {analytics ? (
+                      <div className="rounded-xl border p-4 space-y-2 text-base text-muted-foreground">
+                        <p>
+                          <span className="text-foreground font-medium">{analytics.conversationCount}</span>{" "}
+                          conversations,{" "}
+                          <span className="text-foreground font-medium">{analytics.messageCount}</span>{" "}
+                          messages
+                        </p>
+                        <p>
+                          Helpful:{" "}
+                          <span className="text-foreground font-medium">{analytics.helpfulCount}</span> · Not
+                          helpful:{" "}
+                          <span className="text-foreground font-medium">{analytics.notHelpfulCount}</span>
+                        </p>
+                        {analytics.topFailedSearches.length > 0 ? (
+                          <div>
+                            <p className="text-foreground font-medium mt-2">Top searches with no results</p>
+                            <ul className="list-disc pl-5 mt-1">
+                              {analytics.topFailedSearches.map((row: { query: string; count: number }) => (
+                                <li key={row.query}>
+                                  &ldquo;{row.query}&rdquo; ({row.count})
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
               </div>
             )}
           </CardContent>
@@ -399,29 +616,102 @@ export default function Settings() {
               </div>
             </div>
           </CardHeader>
-          <CardContent>
-            <AlertDialog>
+          <CardContent className="space-y-3">
+            <p className="text-muted-foreground text-lg">
+              {conversationsLoading
+                ? "Checking your saved conversations…"
+                : hasConversationHistory
+                  ? "This removes every saved chat from this device’s history. You can still start new questions afterward."
+                  : "You do not have any saved conversations to remove."}
+            </p>
+            <AlertDialog
+              open={clearDialogOpen}
+              onOpenChange={(open) => {
+                if (!clearingAll) setClearDialogOpen(open);
+              }}
+            >
               <AlertDialogTrigger asChild>
-                <Button variant="outline" className="w-full text-destructive border-destructive/30 hover:bg-destructive/10 text-lg py-6 rounded-xl">
-                  <Trash2 className="w-5 h-5 mr-2" />
-                  Clear All Conversation History
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={clearingAll || conversationsLoading || !hasConversationHistory}
+                  className="w-full text-destructive border-destructive/30 hover:bg-destructive/10 text-lg py-6 rounded-xl disabled:opacity-60"
+                >
+                  {clearingAll ? (
+                    <>
+                      <Loader2 className="w-5 h-5 mr-2 animate-spin" aria-hidden />
+                      Clearing…
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-5 h-5 mr-2" aria-hidden />
+                      Clear All Conversation History
+                    </>
+                  )}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle className="text-2xl font-serif">Are you completely sure?</AlertDialogTitle>
+                  <AlertDialogTitle className="text-2xl font-serif">
+                    Are you completely sure?
+                  </AlertDialogTitle>
                   <AlertDialogDescription className="text-lg leading-relaxed">
-                    This will permanently delete all your past conversations with TechTutor. You won't be able to read them again later.
+                    This will permanently delete all your past conversations with TechTutor. You
+                    won&apos;t be able to read them again later.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
-                <AlertDialogFooter className="mt-6">
-                  <AlertDialogCancel className="text-lg px-6">Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleClearHistory} className="bg-destructive text-destructive-foreground hover:bg-destructive/90 text-lg px-6">
-                    Yes, clear everything
-                  </AlertDialogAction>
+                <AlertDialogFooter className="mt-6 gap-2 sm:gap-0">
+                  <AlertDialogCancel className="text-lg px-6" disabled={clearingAll}>
+                    Cancel
+                  </AlertDialogCancel>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="text-lg px-6"
+                    disabled={clearingAll}
+                    onClick={() => void handleClearHistory()}
+                  >
+                    {clearingAll ? (
+                      <>
+                        <Loader2 className="w-5 h-5 mr-2 animate-spin" aria-hidden />
+                        Clearing…
+                      </>
+                    ) : (
+                      "Yes, clear everything"
+                    )}
+                  </Button>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-4">
+            <div className="flex items-center gap-3">
+              <div className="bg-primary/10 p-2 rounded-lg text-primary">
+                <Shield className="w-6 h-6" />
+              </div>
+              <div>
+                <CardTitle className="text-2xl font-serif">Trust &amp; privacy</CardTitle>
+                <CardDescription className="text-lg mt-1">
+                  How your data is handled and how to stay safe online.
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-3">
+            <Button variant="outline" className="rounded-xl text-lg" asChild>
+              <Link href="/privacy">Privacy</Link>
+            </Button>
+            <Button variant="outline" className="rounded-xl text-lg" asChild>
+              <Link href="/safety">Safety &amp; how it works</Link>
+            </Button>
+            <Button variant="outline" className="rounded-xl text-lg" asChild>
+              <Link href="/terms">Terms</Link>
+            </Button>
+            <Button variant="outline" className="rounded-xl text-lg" asChild>
+              <Link href="/help/local">Local help</Link>
+            </Button>
           </CardContent>
         </Card>
       </div>

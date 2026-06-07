@@ -17,6 +17,12 @@ type Settings = {
   shareContextWithTutor: boolean;
   answerMode: AnswerMode;
   suggestFollowUps: boolean;
+  /** True after the user has landed on Home at least once (used for copy on Home). */
+  hasVisitedHomeBefore: boolean;
+  /** True after the first-run welcome flow is finished or skipped. */
+  onboardingCompleted: boolean;
+  /** Prefer fewer animations (also respects system prefers-reduced-motion). */
+  reduceMotion: boolean;
 };
 
 const defaultSettings: Settings = {
@@ -32,6 +38,9 @@ const defaultSettings: Settings = {
   shareContextWithTutor: true,
   answerMode: "detailed",
   suggestFollowUps: true,
+  hasVisitedHomeBefore: false,
+  onboardingCompleted: false,
+  reduceMotion: false,
 };
 
 let currentSettings: Settings = { ...defaultSettings };
@@ -39,11 +48,29 @@ const listeners = new Set<() => void>();
 
 function readSaved(): Settings {
   if (typeof window === "undefined") return { ...defaultSettings };
+
+  let legacyReturning = false;
+  try {
+    legacyReturning = localStorage.getItem("techtutor_returning_user") === "1";
+  } catch {
+    legacyReturning = false;
+  }
+
   const saved = localStorage.getItem("tech-tutor-settings");
-  if (!saved) return { ...defaultSettings };
+  if (!saved) {
+    try {
+      localStorage.removeItem("techtutor_returning_user");
+    } catch {
+      /* ignore */
+    }
+    return legacyReturning
+      ? { ...defaultSettings, hasVisitedHomeBefore: true }
+      : { ...defaultSettings };
+  }
+
   try {
     const o = JSON.parse(saved) as Record<string, unknown>;
-    return {
+    const merged: Settings = {
       ...defaultSettings,
       fontSize: (o.fontSize as Settings["fontSize"]) ?? defaultSettings.fontSize,
       ttsEnabled: o.ttsEnabled !== false,
@@ -57,7 +84,22 @@ function readSaved(): Settings {
       shareContextWithTutor: o.shareContextWithTutor !== false,
       answerMode: (o.answerMode as AnswerMode) ?? defaultSettings.answerMode,
       suggestFollowUps: o.suggestFollowUps !== false,
+      hasVisitedHomeBefore:
+        typeof o.hasVisitedHomeBefore === "boolean"
+          ? o.hasVisitedHomeBefore
+          : legacyReturning || defaultSettings.hasVisitedHomeBefore,
+      onboardingCompleted:
+        typeof o.onboardingCompleted === "boolean"
+          ? o.onboardingCompleted
+          : legacyReturning || defaultSettings.onboardingCompleted,
+      reduceMotion: Boolean(o.reduceMotion),
     };
+    try {
+      localStorage.removeItem("techtutor_returning_user");
+    } catch {
+      /* ignore */
+    }
+    return merged;
   } catch {
     return { ...defaultSettings };
   }
@@ -129,5 +171,13 @@ export function useSettingsStore() {
     setAnswerMode: (answerMode: AnswerMode) => setSettings({ answerMode }),
     suggestFollowUps: settings.suggestFollowUps,
     setSuggestFollowUps: (suggestFollowUps: boolean) => setSettings({ suggestFollowUps }),
+    hasVisitedHomeBefore: settings.hasVisitedHomeBefore,
+    setHasVisitedHomeBefore: (hasVisitedHomeBefore: boolean) =>
+      setSettings({ hasVisitedHomeBefore }),
+    onboardingCompleted: settings.onboardingCompleted,
+    setOnboardingCompleted: (onboardingCompleted: boolean) =>
+      setSettings({ onboardingCompleted }),
+    reduceMotion: settings.reduceMotion,
+    setReduceMotion: (reduceMotion: boolean) => setSettings({ reduceMotion }),
   };
 }

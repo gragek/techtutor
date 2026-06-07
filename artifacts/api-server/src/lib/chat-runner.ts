@@ -8,7 +8,19 @@ import { asc, eq } from "drizzle-orm";
 import { db, conversations, messages } from "@workspace/db";
 import { getHelpTopicDetail, searchHelpTopics } from "./faq-search";
 import { generateImageBuffer } from "@workspace/integrations-openai-ai-server/image";
+import { userExplicitlyRequestedGeneratedImage } from "./image-generation-gate";
 import { logger } from "./logger";
+
+function numEnv(name: string, fallback: number): number {
+  const v = process.env[name];
+  if (v === undefined || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+const MAX_CONTEXT_MESSAGES = numEnv("CHAT_MAX_CONTEXT_MESSAGES", 20);
+const MAX_OUT_QUICK = numEnv("CHAT_MAX_OUTPUT_TOKENS_QUICK", 3072);
+const MAX_OUT_DETAILED = numEnv("CHAT_MAX_OUTPUT_TOKENS_DETAILED", 8192);
 
 const TOOLS: ChatCompletionTool[] = [
   {
@@ -16,7 +28,7 @@ const TOOLS: ChatCompletionTool[] = [
     function: {
       name: "search_help_topics",
       description:
-        "Search TechTutor built-in help articles by keywords. Use when the question may match a known how-to.",
+        "Search TechTutor help articles by keywords. Prefer **one** focused query that matches the user's intent; avoid multiple similar searches in a row. Use get_help_topic after you have a likely topic id.",
       parameters: {
         type: "object",
         properties: {
@@ -33,7 +45,8 @@ const TOOLS: ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "get_help_topic",
-      description: "Load full step-by-step content for a help topic id from search_help_topics results.",
+      description:
+        "Load full step-by-step content for one topic id (from search_help_topics). Call at most once per topic unless the user changes direction—do not re-fetch the same id repeatedly.",
       parameters: {
         type: "object",
         properties: { topic_id: { type: "integer" } },
@@ -46,7 +59,7 @@ const TOOLS: ChatCompletionTool[] = [
     function: {
       name: "generate_image",
       description:
-        "Generate an illustrative image to help explain a concept visually. Use when a picture would genuinely help the user understand (e.g. showing what a settings screen looks like, what a button or icon looks like, or illustrating a concept). Keep prompts simple and descriptive.",
+        "Generate an illustrative image (streamed to the user). **Only** call this when the user explicitly asked for a picture, diagram, drawing, illustration, or to see what something looks like. Do **not** call proactively just because an answer could be visual. If they have not asked, explain in text only. Keep prompts simple and descriptive.",
       parameters: {
         type: "object",
         properties: {
@@ -82,8 +95,6 @@ export function pickChatModel(params: {
   return capable;
 }
 
-const MAX_CONTEXT_MESSAGES = 20;
-
 export function trimHistoryRows<T extends { id: number }>(rows: T[]): T[] {
   if (rows.length <= MAX_CONTEXT_MESSAGES) return rows;
   return rows.slice(-MAX_CONTEXT_MESSAGES);
@@ -99,7 +110,7 @@ export async function runAssistantTurn(params: {
   answerMode?: "quick" | "detailed";
 }): Promise<{ fullResponse: string; followUps: string[] }> {
   const msgs: ChatCompletionMessageParam[] = [...params.messages];
-  const maxOut = params.answerMode === "quick" ? 3072 : 8192;
+  const maxOut = params.answerMode === "quick" ? MAX_OUT_QUICK : MAX_OUT_DETAILED;
 
   let finalText = "";
   const generatedImages: string[] = [];
@@ -120,6 +131,7 @@ export async function runAssistantTurn(params: {
     if (toolCalls?.length) {
       msgs.push(choice);
       for (const tc of toolCalls) {
+        if (tc.type !== "function") continue;
         const name = tc.function.name;
         let out = "";
         try {
@@ -143,6 +155,11 @@ export async function runAssistantTurn(params: {
             const prompt = String(args.prompt ?? "");
             if (!prompt.trim()) {
               out = JSON.stringify({ error: "prompt is required" });
+            } else if (!userExplicitlyRequestedGeneratedImage(params.userQuestionPreview)) {
+              out = JSON.stringify({
+                error:
+                  "Images are only generated when the user explicitly asks for a picture, diagram, drawing, or to see what something looks like. Reply in text only; suggest they ask if they want a visual.",
+              });
             } else {
               try {
                 const buf = await generateImageBuffer(prompt, "1024x1024");

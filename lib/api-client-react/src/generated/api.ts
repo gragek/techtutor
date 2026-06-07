@@ -17,6 +17,11 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AnalyticsSummary,
+  AuthMeResponse,
+  AuthSessionResponse,
+  ConversationShareResponse,
+  CreateFaqTopicBody,
   CreateOpenaiConversationBody,
   FaqTopic,
   FaqTopicDetail,
@@ -26,8 +31,15 @@ import type {
   OpenaiError,
   OpenaiMessage,
   OpenaiMessageFeedbackBody,
+  RecordSearchEventBody,
+  RequestAuthCodeBody,
+  RequestAuthCodeResponse,
   SendOpenaiMessageBody,
   SendOpenaiVoiceMessageBody,
+  SharedConversationView,
+  UpdateFaqTopicBody,
+  UpdateOpenaiConversationBody,
+  VerifyAuthCodeBody,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -279,6 +291,90 @@ export const useCreateOpenaiConversation = <
 };
 
 /**
+ * Permanently deletes every stored conversation and all of its messages.
+Intended for privacy controls (e.g. clear all history) in a single request.
+
+ * @summary Delete all conversations
+ */
+export const getDeleteAllOpenaiConversationsUrl = () => {
+  return `/api/openai/conversations`;
+};
+
+export const deleteAllOpenaiConversations = async (
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteAllOpenaiConversationsUrl(), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteAllOpenaiConversationsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteAllOpenaiConversations>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteAllOpenaiConversations>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["deleteAllOpenaiConversations"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteAllOpenaiConversations>>,
+    void
+  > = () => {
+    return deleteAllOpenaiConversations(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteAllOpenaiConversationsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteAllOpenaiConversations>>
+>;
+
+export type DeleteAllOpenaiConversationsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete all conversations
+ */
+export const useDeleteAllOpenaiConversations = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteAllOpenaiConversations>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteAllOpenaiConversations>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getDeleteAllOpenaiConversationsMutationOptions(options));
+};
+
+/**
  * @summary Get conversation with messages
  */
 export const getGetOpenaiConversationUrl = (id: number) => {
@@ -370,6 +466,94 @@ export function useGetOpenaiConversation<
 }
 
 /**
+ * @summary Update a conversation
+ */
+export const getUpdateOpenaiConversationUrl = (id: number) => {
+  return `/api/openai/conversations/${id}`;
+};
+
+export const updateOpenaiConversation = async (
+  id: number,
+  updateOpenaiConversationBody: UpdateOpenaiConversationBody,
+  options?: RequestInit,
+): Promise<OpenaiConversation> => {
+  return customFetch<OpenaiConversation>(getUpdateOpenaiConversationUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateOpenaiConversationBody),
+  });
+};
+
+export const getUpdateOpenaiConversationMutationOptions = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateOpenaiConversation>>,
+    TError,
+    { id: number; data: BodyType<UpdateOpenaiConversationBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateOpenaiConversation>>,
+  TError,
+  { id: number; data: BodyType<UpdateOpenaiConversationBody> },
+  TContext
+> => {
+  const mutationKey = ["updateOpenaiConversation"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateOpenaiConversation>>,
+    { id: number; data: BodyType<UpdateOpenaiConversationBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateOpenaiConversation(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateOpenaiConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateOpenaiConversation>>
+>;
+export type UpdateOpenaiConversationMutationBody =
+  BodyType<UpdateOpenaiConversationBody>;
+export type UpdateOpenaiConversationMutationError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Update a conversation
+ */
+export const useUpdateOpenaiConversation = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateOpenaiConversation>>,
+    TError,
+    { id: number; data: BodyType<UpdateOpenaiConversationBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateOpenaiConversation>>,
+  TError,
+  { id: number; data: BodyType<UpdateOpenaiConversationBody> },
+  TContext
+> => {
+  return useMutation(getUpdateOpenaiConversationMutationOptions(options));
+};
+
+/**
  * @summary Delete a conversation
  */
 export const getDeleteOpenaiConversationUrl = (id: number) => {
@@ -451,6 +635,93 @@ export const useDeleteOpenaiConversation = <
   TContext
 > => {
   return useMutation(getDeleteOpenaiConversationMutationOptions(options));
+};
+
+/**
+ * @summary Create a read-only share link for a conversation
+ */
+export const getCreateConversationShareUrl = (id: number) => {
+  return `/api/openai/conversations/${id}/share`;
+};
+
+export const createConversationShare = async (
+  id: number,
+  options?: RequestInit,
+): Promise<ConversationShareResponse> => {
+  return customFetch<ConversationShareResponse>(
+    getCreateConversationShareUrl(id),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getCreateConversationShareMutationOptions = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createConversationShare>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createConversationShare>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["createConversationShare"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createConversationShare>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return createConversationShare(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateConversationShareMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createConversationShare>>
+>;
+
+export type CreateConversationShareMutationError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Create a read-only share link for a conversation
+ */
+export const useCreateConversationShare = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createConversationShare>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createConversationShare>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getCreateConversationShareMutationOptions(options));
 };
 
 /**
@@ -807,6 +1078,577 @@ export const useSubmitOpenaiMessageFeedback = <
 };
 
 /**
+ * @summary Current signed-in user
+ */
+export const getGetAuthMeUrl = () => {
+  return `/api/auth/me`;
+};
+
+export const getAuthMe = async (
+  options?: RequestInit,
+): Promise<AuthMeResponse> => {
+  return customFetch<AuthMeResponse>(getGetAuthMeUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetAuthMeQueryKey = () => {
+  return [`/api/auth/me`] as const;
+};
+
+export const getGetAuthMeQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAuthMe>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getAuthMe>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetAuthMeQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAuthMe>>> = ({
+    signal,
+  }) => getAuthMe({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAuthMe>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetAuthMeQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAuthMe>>
+>;
+export type GetAuthMeQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Current signed-in user
+ */
+
+export function useGetAuthMe<
+  TData = Awaited<ReturnType<typeof getAuthMe>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getAuthMe>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetAuthMeQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Request a sign-in code by email
+ */
+export const getRequestAuthCodeUrl = () => {
+  return `/api/auth/request-code`;
+};
+
+export const requestAuthCode = async (
+  requestAuthCodeBody: RequestAuthCodeBody,
+  options?: RequestInit,
+): Promise<RequestAuthCodeResponse> => {
+  return customFetch<RequestAuthCodeResponse>(getRequestAuthCodeUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(requestAuthCodeBody),
+  });
+};
+
+export const getRequestAuthCodeMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestAuthCode>>,
+    TError,
+    { data: BodyType<RequestAuthCodeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof requestAuthCode>>,
+  TError,
+  { data: BodyType<RequestAuthCodeBody> },
+  TContext
+> => {
+  const mutationKey = ["requestAuthCode"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof requestAuthCode>>,
+    { data: BodyType<RequestAuthCodeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return requestAuthCode(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RequestAuthCodeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof requestAuthCode>>
+>;
+export type RequestAuthCodeMutationBody = BodyType<RequestAuthCodeBody>;
+export type RequestAuthCodeMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Request a sign-in code by email
+ */
+export const useRequestAuthCode = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestAuthCode>>,
+    TError,
+    { data: BodyType<RequestAuthCodeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof requestAuthCode>>,
+  TError,
+  { data: BodyType<RequestAuthCodeBody> },
+  TContext
+> => {
+  return useMutation(getRequestAuthCodeMutationOptions(options));
+};
+
+/**
+ * @summary Verify sign-in code and start session
+ */
+export const getVerifyAuthCodeUrl = () => {
+  return `/api/auth/verify-code`;
+};
+
+export const verifyAuthCode = async (
+  verifyAuthCodeBody: VerifyAuthCodeBody,
+  options?: RequestInit,
+): Promise<AuthSessionResponse> => {
+  return customFetch<AuthSessionResponse>(getVerifyAuthCodeUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(verifyAuthCodeBody),
+  });
+};
+
+export const getVerifyAuthCodeMutationOptions = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof verifyAuthCode>>,
+    TError,
+    { data: BodyType<VerifyAuthCodeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof verifyAuthCode>>,
+  TError,
+  { data: BodyType<VerifyAuthCodeBody> },
+  TContext
+> => {
+  const mutationKey = ["verifyAuthCode"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof verifyAuthCode>>,
+    { data: BodyType<VerifyAuthCodeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return verifyAuthCode(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type VerifyAuthCodeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof verifyAuthCode>>
+>;
+export type VerifyAuthCodeMutationBody = BodyType<VerifyAuthCodeBody>;
+export type VerifyAuthCodeMutationError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Verify sign-in code and start session
+ */
+export const useVerifyAuthCode = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof verifyAuthCode>>,
+    TError,
+    { data: BodyType<VerifyAuthCodeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof verifyAuthCode>>,
+  TError,
+  { data: BodyType<VerifyAuthCodeBody> },
+  TContext
+> => {
+  return useMutation(getVerifyAuthCodeMutationOptions(options));
+};
+
+/**
+ * @summary End session
+ */
+export const getLogoutAuthUrl = () => {
+  return `/api/auth/logout`;
+};
+
+export const logoutAuth = async (options?: RequestInit): Promise<void> => {
+  return customFetch<void>(getLogoutAuthUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getLogoutAuthMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logoutAuth>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof logoutAuth>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["logoutAuth"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof logoutAuth>>,
+    void
+  > = () => {
+    return logoutAuth(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LogoutAuthMutationResult = NonNullable<
+  Awaited<ReturnType<typeof logoutAuth>>
+>;
+
+export type LogoutAuthMutationError = ErrorType<unknown>;
+
+/**
+ * @summary End session
+ */
+export const useLogoutAuth = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logoutAuth>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof logoutAuth>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getLogoutAuthMutationOptions(options));
+};
+
+/**
+ * @summary Get a read-only shared conversation
+ */
+export const getGetSharedConversationUrl = (token: string) => {
+  return `/api/share/${token}`;
+};
+
+export const getSharedConversation = async (
+  token: string,
+  options?: RequestInit,
+): Promise<SharedConversationView> => {
+  return customFetch<SharedConversationView>(
+    getGetSharedConversationUrl(token),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetSharedConversationQueryKey = (token: string) => {
+  return [`/api/share/${token}`] as const;
+};
+
+export const getGetSharedConversationQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSharedConversation>>,
+  TError = ErrorType<OpenaiError>,
+>(
+  token: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSharedConversation>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSharedConversationQueryKey(token);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSharedConversation>>
+  > = ({ signal }) =>
+    getSharedConversation(token, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!token,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSharedConversation>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSharedConversationQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSharedConversation>>
+>;
+export type GetSharedConversationQueryError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Get a read-only shared conversation
+ */
+
+export function useGetSharedConversation<
+  TData = Awaited<ReturnType<typeof getSharedConversation>>,
+  TError = ErrorType<OpenaiError>,
+>(
+  token: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSharedConversation>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSharedConversationQueryOptions(token, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Record an anonymous search (for improving content)
+ */
+export const getRecordSearchEventUrl = () => {
+  return `/api/analytics/search-events`;
+};
+
+export const recordSearchEvent = async (
+  recordSearchEventBody: RecordSearchEventBody,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getRecordSearchEventUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(recordSearchEventBody),
+  });
+};
+
+export const getRecordSearchEventMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordSearchEvent>>,
+    TError,
+    { data: BodyType<RecordSearchEventBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordSearchEvent>>,
+  TError,
+  { data: BodyType<RecordSearchEventBody> },
+  TContext
+> => {
+  const mutationKey = ["recordSearchEvent"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordSearchEvent>>,
+    { data: BodyType<RecordSearchEventBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return recordSearchEvent(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordSearchEventMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordSearchEvent>>
+>;
+export type RecordSearchEventMutationBody = BodyType<RecordSearchEventBody>;
+export type RecordSearchEventMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Record an anonymous search (for improving content)
+ */
+export const useRecordSearchEvent = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordSearchEvent>>,
+    TError,
+    { data: BodyType<RecordSearchEventBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof recordSearchEvent>>,
+  TError,
+  { data: BodyType<RecordSearchEventBody> },
+  TContext
+> => {
+  return useMutation(getRecordSearchEventMutationOptions(options));
+};
+
+/**
+ * @summary Aggregate usage stats (admin)
+ */
+export const getGetAnalyticsSummaryUrl = () => {
+  return `/api/analytics/summary`;
+};
+
+export const getAnalyticsSummary = async (
+  options?: RequestInit,
+): Promise<AnalyticsSummary> => {
+  return customFetch<AnalyticsSummary>(getGetAnalyticsSummaryUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetAnalyticsSummaryQueryKey = () => {
+  return [`/api/analytics/summary`] as const;
+};
+
+export const getGetAnalyticsSummaryQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAnalyticsSummary>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getAnalyticsSummary>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetAnalyticsSummaryQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAnalyticsSummary>>
+  > = ({ signal }) => getAnalyticsSummary({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAnalyticsSummary>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetAnalyticsSummaryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAnalyticsSummary>>
+>;
+export type GetAnalyticsSummaryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Aggregate usage stats (admin)
+ */
+
+export function useGetAnalyticsSummary<
+  TData = Awaited<ReturnType<typeof getAnalyticsSummary>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getAnalyticsSummary>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetAnalyticsSummaryQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * @summary List all FAQ topics
  */
 export const getListFaqTopicsUrl = () => {
@@ -880,6 +1722,92 @@ export function useListFaqTopics<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Create FAQ topic (admin)
+ */
+export const getCreateFaqTopicUrl = () => {
+  return `/api/faq/topics`;
+};
+
+export const createFaqTopic = async (
+  createFaqTopicBody: CreateFaqTopicBody,
+  options?: RequestInit,
+): Promise<FaqTopicDetail> => {
+  return customFetch<FaqTopicDetail>(getCreateFaqTopicUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createFaqTopicBody),
+  });
+};
+
+export const getCreateFaqTopicMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createFaqTopic>>,
+    TError,
+    { data: BodyType<CreateFaqTopicBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createFaqTopic>>,
+  TError,
+  { data: BodyType<CreateFaqTopicBody> },
+  TContext
+> => {
+  const mutationKey = ["createFaqTopic"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createFaqTopic>>,
+    { data: BodyType<CreateFaqTopicBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createFaqTopic(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateFaqTopicMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createFaqTopic>>
+>;
+export type CreateFaqTopicMutationBody = BodyType<CreateFaqTopicBody>;
+export type CreateFaqTopicMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create FAQ topic (admin)
+ */
+export const useCreateFaqTopic = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createFaqTopic>>,
+    TError,
+    { data: BodyType<CreateFaqTopicBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createFaqTopic>>,
+  TError,
+  { data: BodyType<CreateFaqTopicBody> },
+  TContext
+> => {
+  return useMutation(getCreateFaqTopicMutationOptions(options));
+};
 
 /**
  * @summary Get a single FAQ topic with steps
@@ -967,3 +1895,174 @@ export function useGetFaqTopic<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Update FAQ topic (admin)
+ */
+export const getUpdateFaqTopicUrl = (id: number) => {
+  return `/api/faq/topics/${id}`;
+};
+
+export const updateFaqTopic = async (
+  id: number,
+  updateFaqTopicBody: UpdateFaqTopicBody,
+  options?: RequestInit,
+): Promise<FaqTopicDetail> => {
+  return customFetch<FaqTopicDetail>(getUpdateFaqTopicUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateFaqTopicBody),
+  });
+};
+
+export const getUpdateFaqTopicMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateFaqTopic>>,
+    TError,
+    { id: number; data: BodyType<UpdateFaqTopicBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateFaqTopic>>,
+  TError,
+  { id: number; data: BodyType<UpdateFaqTopicBody> },
+  TContext
+> => {
+  const mutationKey = ["updateFaqTopic"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateFaqTopic>>,
+    { id: number; data: BodyType<UpdateFaqTopicBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateFaqTopic(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateFaqTopicMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateFaqTopic>>
+>;
+export type UpdateFaqTopicMutationBody = BodyType<UpdateFaqTopicBody>;
+export type UpdateFaqTopicMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update FAQ topic (admin)
+ */
+export const useUpdateFaqTopic = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateFaqTopic>>,
+    TError,
+    { id: number; data: BodyType<UpdateFaqTopicBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateFaqTopic>>,
+  TError,
+  { id: number; data: BodyType<UpdateFaqTopicBody> },
+  TContext
+> => {
+  return useMutation(getUpdateFaqTopicMutationOptions(options));
+};
+
+/**
+ * @summary Delete FAQ topic (admin)
+ */
+export const getDeleteFaqTopicUrl = (id: number) => {
+  return `/api/faq/topics/${id}`;
+};
+
+export const deleteFaqTopic = async (
+  id: number,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteFaqTopicUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteFaqTopicMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteFaqTopic>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteFaqTopic>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["deleteFaqTopic"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteFaqTopic>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteFaqTopic(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteFaqTopicMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteFaqTopic>>
+>;
+
+export type DeleteFaqTopicMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete FAQ topic (admin)
+ */
+export const useDeleteFaqTopic = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteFaqTopic>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteFaqTopic>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getDeleteFaqTopicMutationOptions(options));
+};

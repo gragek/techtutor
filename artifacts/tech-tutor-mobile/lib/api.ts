@@ -1,0 +1,155 @@
+import { fetch as expoFetch } from "expo/fetch";
+
+import type { OpenaiImagePart } from "@workspace/api-client-react";
+
+/**
+ * Base URL for the shared API server. Expo bundles run outside the web proxy,
+ * so they need an absolute URL. The domain is injected at build time and
+ * varies between development, preview, and production.
+ */
+export function getApiBaseUrl(): string {
+  const domain = process.env.EXPO_PUBLIC_DOMAIN;
+  return domain ? `https://${domain}` : "";
+}
+
+export type AnswerMode = "quick" | "detailed";
+
+/** A message as held in the chat UI (local + server-loaded). */
+export interface ChatMessage {
+  id: string;
+  serverId?: number;
+  role: "user" | "assistant";
+  content: string;
+  images?: string[];
+}
+
+export interface SendMessagePayload {
+  content: string;
+  images?: OpenaiImagePart[];
+  answerMode?: AnswerMode;
+  suggestFollowUps?: boolean;
+}
+
+export interface StreamHandlers {
+  onText?: (chunk: string) => void;
+  onImage?: (image: string, alt?: string) => void;
+  onDone?: (followUps: string[]) => void;
+}
+
+/**
+ * POSTs a message to a conversation and consumes the Server-Sent Events stream.
+ * Events: { content }, { image, imageAlt }, { done, followUps }.
+ */
+export async function streamAssistantReply(
+  conversationId: number,
+  payload: SendMessagePayload,
+  handlers: StreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await expoFetch(
+    `${getApiBaseUrl()}/api/openai/conversations/${conversationId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      // The API authenticates via an anonymous/session cookie and enforces
+      // conversation ownership, so the cookie set during conversation
+      // creation must travel with this request too.
+      credentials: "include",
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+
+  if (!res.ok) {
+    throw new Error(`Request failed (${res.status})`);
+  }
+
+  const reader = res.body?.getReader();
+  if (!reader) {
+    throw new Error("No response stream available");
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const handleLine = (line: string) => {
+    const trimmed = line.trimEnd();
+    if (!trimmed.startsWith("data:")) return;
+    const data = trimmed.slice(5).trimStart();
+    if (!data || data === "[DONE]") return;
+
+    try {
+      const parsed = JSON.parse(data) as {
+        content?: string;
+        image?: string;
+        imageAlt?: string;
+        done?: boolean;
+        followUps?: string[];
+      };
+      if (typeof parsed.content === "string" && parsed.content) {
+        handlers.onText?.(parsed.content);
+      }
+      if (typeof parsed.image === "string" && parsed.image) {
+        handlers.onImage?.(parsed.image, parsed.imageAlt);
+      }
+      if (parsed.done) {
+        handlers.onDone?.(
+          Array.isArray(parsed.followUps) ? parsed.followUps : [],
+        );
+      }
+    } catch {
+      // Ignore malformed SSE lines.
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+
+    for (const line of lines) handleLine(line);
+  }
+
+  // Flush any trailing event that wasn't terminated by a newline.
+  buffer += decoder.decode();
+  if (buffer) handleLine(buffer);
+}
+
+let idCounter = 0;
+export function generateId(prefix = "id"): string {
+  idCounter += 1;
+  return `${prefix}-${Date.now()}-${idCounter}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+}
+
+export function formatRelativeDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const sameDay = date.toDateString() === now.toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday = date.toDateString() === yesterday.toDateString();
+
+  if (sameDay) {
+    return date.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+  if (isYesterday) return "Yesterday";
+
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year:
+      date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}

@@ -101,9 +101,39 @@ export const GetOpenaiConversationResponse = zod.object({
 });
 
 /**
+ * @summary Update a conversation
+ */
+export const UpdateOpenaiConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const updateOpenaiConversationBodyTitleMax = 200;
+
+export const UpdateOpenaiConversationBody = zod.object({
+  title: zod.string().max(updateOpenaiConversationBodyTitleMax),
+});
+
+export const UpdateOpenaiConversationResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  summary: zod
+    .string()
+    .nullish()
+    .describe("Rolling summary of earlier turns for long chats"),
+  createdAt: zod.coerce.date(),
+});
+
+/**
  * @summary Delete a conversation
  */
 export const DeleteOpenaiConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
+ * @summary Create a read-only share link for a conversation
+ */
+export const CreateConversationShareParams = zod.object({
   id: zod.coerce.number(),
 });
 
@@ -256,6 +286,138 @@ export const SubmitOpenaiMessageFeedbackBody = zod.object({
 });
 
 /**
+ * @summary Current signed-in user
+ */
+export const GetAuthMeResponse = zod.object({
+  user: zod
+    .object({
+      id: zod.number(),
+      email: zod.string(),
+    })
+    .nullable(),
+});
+
+/**
+ * @summary Request a sign-in code by email
+ */
+export const RequestAuthCodeBody = zod.object({
+  email: zod.string().email(),
+});
+
+export const RequestAuthCodeResponse = zod.object({
+  ok: zod.boolean(),
+  message: zod.string(),
+  devCode: zod
+    .string()
+    .optional()
+    .describe("Only returned in development when codes are not emailed"),
+});
+
+/**
+ * @summary Verify sign-in code and start session
+ */
+export const VerifyAuthCodeBody = zod.object({
+  email: zod.string().email(),
+  code: zod.string(),
+});
+
+export const VerifyAuthCodeResponse = zod.object({
+  user: zod.object({
+    id: zod.number(),
+    email: zod.string(),
+  }),
+});
+
+/**
+ * @summary Get a read-only shared conversation
+ */
+export const GetSharedConversationParams = zod.object({
+  token: zod.coerce.string(),
+});
+
+export const GetSharedConversationResponse = zod.object({
+  title: zod.string(),
+  createdAt: zod.coerce.date(),
+  messages: zod.array(
+    zod.object({
+      id: zod.number(),
+      conversationId: zod.number(),
+      role: zod.string(),
+      content: zod.string(),
+      attachments: zod
+        .array(
+          zod.union([
+            zod.object({
+              type: zod
+                .enum(["image"])
+                .optional()
+                .describe(
+                  "Discriminator; omitted on send — stored as image on the server",
+                ),
+              mediaType: zod
+                .string()
+                .describe(
+                  "MIME type (e.g. image\/jpeg, image\/png, image\/webp, image\/gif)",
+                ),
+              data: zod
+                .string()
+                .describe(
+                  "Base64-encoded image bytes without a data URL prefix",
+                ),
+            }),
+            zod.object({
+              type: zod.enum(["pdf"]),
+              mediaType: zod.string().describe("application\/pdf"),
+              data: zod
+                .string()
+                .optional()
+                .describe("Base64 PDF bytes (may be omitted in API responses)"),
+              extractedText: zod
+                .string()
+                .describe("Text extracted from the PDF for the tutor"),
+            }),
+          ]),
+        )
+        .nullish(),
+      userFeedback: zod
+        .number()
+        .nullish()
+        .describe("1 helpful, -1 not helpful"),
+      createdAt: zod.coerce.date(),
+    }),
+  ),
+});
+
+/**
+ * @summary Record an anonymous search (for improving content)
+ */
+export const RecordSearchEventBody = zod.object({
+  query: zod.string(),
+  resultCount: zod.number(),
+  source: zod.string().optional(),
+});
+
+/**
+ * @summary Aggregate usage stats (admin)
+ */
+export const GetAnalyticsSummaryHeader = zod.object({
+  "X-Admin-Token": zod.string(),
+});
+
+export const GetAnalyticsSummaryResponse = zod.object({
+  conversationCount: zod.number(),
+  messageCount: zod.number(),
+  helpfulCount: zod.number(),
+  notHelpfulCount: zod.number(),
+  topFailedSearches: zod.array(
+    zod.object({
+      query: zod.string(),
+      count: zod.number(),
+    }),
+  ),
+});
+
+/**
  * @summary List all FAQ topics
  */
 export const ListFaqTopicsResponseItem = zod.object({
@@ -266,6 +428,21 @@ export const ListFaqTopicsResponseItem = zod.object({
   category: zod.string(),
 });
 export const ListFaqTopicsResponse = zod.array(ListFaqTopicsResponseItem);
+
+/**
+ * @summary Create FAQ topic (admin)
+ */
+export const CreateFaqTopicHeader = zod.object({
+  "X-Admin-Token": zod.string(),
+});
+
+export const CreateFaqTopicBody = zod.object({
+  title: zod.string(),
+  description: zod.string(),
+  icon: zod.string().optional(),
+  category: zod.string(),
+  steps: zod.array(zod.string()),
+});
 
 /**
  * @summary Get a single FAQ topic with steps
@@ -281,4 +458,45 @@ export const GetFaqTopicResponse = zod.object({
   icon: zod.string(),
   category: zod.string(),
   steps: zod.array(zod.string()),
+  createdAt: zod.coerce.date().optional(),
+});
+
+/**
+ * @summary Update FAQ topic (admin)
+ */
+export const UpdateFaqTopicParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateFaqTopicHeader = zod.object({
+  "X-Admin-Token": zod.string(),
+});
+
+export const UpdateFaqTopicBody = zod.object({
+  title: zod.string().optional(),
+  description: zod.string().optional(),
+  icon: zod.string().optional(),
+  category: zod.string().optional(),
+  steps: zod.array(zod.string()).optional(),
+});
+
+export const UpdateFaqTopicResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  description: zod.string(),
+  icon: zod.string(),
+  category: zod.string(),
+  steps: zod.array(zod.string()),
+  createdAt: zod.coerce.date().optional(),
+});
+
+/**
+ * @summary Delete FAQ topic (admin)
+ */
+export const DeleteFaqTopicParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const DeleteFaqTopicHeader = zod.object({
+  "X-Admin-Token": zod.string(),
 });

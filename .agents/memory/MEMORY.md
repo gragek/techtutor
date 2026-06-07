@@ -1,0 +1,1 @@
+- [TechTutor API cookie auth](techtutor-api-auth.md) — shared API enforces cookie-based anonymous/session ownership; any manual (non-generated-client) fetch must set credentials:"include".

@@ -1,9 +1,11 @@
 import { Router, type IRouter } from "express";
 import type { Request } from "express";
-import { eq, desc } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { eq, desc, inArray } from "drizzle-orm";
 import {
   db,
   conversations,
+  conversationShares,
   messages,
   type MessageAttachment,
   type MessageImageAttachment,
@@ -13,6 +15,7 @@ import { textToSpeech } from "@workspace/integrations-openai-ai-server/audio";
 import OpenAI from "openai";
 import {
   CreateOpenaiConversationBody,
+  UpdateOpenaiConversationBody,
   GetOpenaiConversationParams,
   DeleteOpenaiConversationParams,
   ListOpenaiMessagesParams,
@@ -22,7 +25,7 @@ import {
   SubmitOpenaiMessageFeedbackBody,
 } from "@workspace/api-zod";
 import { assertUserTextAllowed } from "../../lib/moderation";
-import { openaiCostLimiter } from "../../middleware/rate-limit";
+import { openaiCostLimiter, openaiBulkHistoryLimiter } from "../../middleware/rate-limit";
 import { buildSystemPrompt, type UserProfilePayload } from "../../lib/chat-prompt";
 import {
   pickChatModel,
@@ -33,7 +36,7 @@ import {
 import { dbRowToChatParam } from "../../lib/openai-messages";
 import { messageForClient } from "../../lib/message-serializer";
 import { extractPdfTextFromBase64 } from "../../lib/pdf-extract";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { getOpenAIClientOptions, openai } from "@workspace/integrations-openai-ai-server";
 import { logger } from "../../lib/logger";
 import {
   clientFacingAssistantError,
@@ -44,6 +47,12 @@ import {
   OFF_TOPIC_CANNED_REPLY,
   streamCannedAssistantReply,
 } from "../../lib/off-topic-gate";
+import { getAuthContext } from "../../lib/auth-context";
+import {
+  getOwnedConversation,
+  newConversationValues,
+  ownershipCondition,
+} from "../../lib/conversation-access";
 
 const router: IRouter = Router();
 
@@ -68,7 +77,7 @@ function getClient(req: Request): OpenAI {
       (err as Error & { status?: number }).status = 400;
       throw err;
     }
-    return new OpenAI({ apiKey: trimmed });
+    return new OpenAI({ ...getOpenAIClientOptions(), apiKey: trimmed });
   }
   return openai;
 }
@@ -158,10 +167,12 @@ async function validateAndNormalizePdfs(raw: IncomingPdf[] | undefined): Promise
   return out;
 }
 
-router.get("/openai/conversations", async (_req, res): Promise<void> => {
+router.get("/openai/conversations", async (req, res): Promise<void> => {
+  const auth = getAuthContext(req);
   const rows = await db
     .select()
     .from(conversations)
+    .where(ownershipCondition(auth))
     .orderBy(desc(conversations.createdAt));
   res.json(rows);
 });
@@ -182,12 +193,26 @@ router.post("/openai/conversations", openaiCostLimiter, async (req, res): Promis
 
   await assertUserTextAllowed(parsed.data.title);
 
+  const auth = getAuthContext(req);
   const [conversation] = await db
     .insert(conversations)
-    .values({ title: parsed.data.title })
+    .values(newConversationValues(auth, parsed.data.title))
     .returning();
 
   res.status(201).json(conversation);
+});
+
+router.delete("/openai/conversations", openaiBulkHistoryLimiter, async (req, res): Promise<void> => {
+  const auth = getAuthContext(req);
+  const owned = await db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(ownershipCondition(auth));
+  const ids = owned.map((r) => r.id);
+  if (ids.length > 0) {
+    await db.delete(conversations).where(inArray(conversations.id, ids));
+  }
+  res.sendStatus(204);
 });
 
 router.get("/openai/conversations/:id", async (req, res): Promise<void> => {
@@ -197,10 +222,8 @@ router.get("/openai/conversations/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const [conversation] = await db
-    .select()
-    .from(conversations)
-    .where(eq(conversations.id, params.data.id));
+  const auth = getAuthContext(req);
+  const conversation = await getOwnedConversation(auth, params.data.id);
 
   if (!conversation) {
     res.status(404).json({ error: "Conversation not found" });
@@ -219,6 +242,49 @@ router.get("/openai/conversations/:id", async (req, res): Promise<void> => {
   });
 });
 
+router.patch("/openai/conversations/:id", async (req, res): Promise<void> => {
+  const params = GetOpenaiConversationParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const parsed = UpdateOpenaiConversationBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const title = parsed.data.title.trim();
+  if (!title) {
+    res.status(400).json({ error: "Title cannot be empty" });
+    return;
+  }
+  if (title.length > MAX_CONVERSATION_TITLE_CHARS) {
+    res.status(400).json({
+      error: `Title must be at most ${MAX_CONVERSATION_TITLE_CHARS} characters`,
+    });
+    return;
+  }
+
+  await assertUserTextAllowed(title);
+
+  const auth = getAuthContext(req);
+  const existing = await getOwnedConversation(auth, params.data.id);
+  if (!existing) {
+    res.status(404).json({ error: "Conversation not found" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(conversations)
+    .set({ title })
+    .where(eq(conversations.id, params.data.id))
+    .returning();
+
+  res.json(updated);
+});
+
 router.delete("/openai/conversations/:id", async (req, res): Promise<void> => {
   const params = DeleteOpenaiConversationParams.safeParse(req.params);
   if (!params.success) {
@@ -226,25 +292,59 @@ router.delete("/openai/conversations/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  await db.delete(messages).where(eq(messages.conversationId, params.data.id));
-
-  const [deleted] = await db
-    .delete(conversations)
-    .where(eq(conversations.id, params.data.id))
-    .returning();
-
-  if (!deleted) {
+  const auth = getAuthContext(req);
+  const existing = await getOwnedConversation(auth, params.data.id);
+  if (!existing) {
     res.status(404).json({ error: "Conversation not found" });
     return;
   }
 
+  await db.delete(conversations).where(eq(conversations.id, params.data.id));
+
   res.sendStatus(204);
+});
+
+router.post("/openai/conversations/:id/share", async (req, res): Promise<void> => {
+  const params = GetOpenaiConversationParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const auth = getAuthContext(req);
+  const existing = await getOwnedConversation(auth, params.data.id);
+  if (!existing) {
+    res.status(404).json({ error: "Conversation not found" });
+    return;
+  }
+
+  const token = randomUUID().replace(/-/g, "");
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+  await db.insert(conversationShares).values({
+    conversationId: params.data.id,
+    token,
+    expiresAt,
+  });
+
+  res.status(201).json({
+    token,
+    sharePath: `/share/${token}`,
+    expiresAt: expiresAt.toISOString(),
+  });
 });
 
 router.get("/openai/conversations/:id/messages", async (req, res): Promise<void> => {
   const params = ListOpenaiMessagesParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const auth = getAuthContext(req);
+  const existing = await getOwnedConversation(auth, params.data.id);
+  if (!existing) {
+    res.status(404).json({ error: "Conversation not found" });
     return;
   }
 
@@ -281,6 +381,13 @@ router.post("/openai/messages/:messageId/feedback", async (req, res): Promise<vo
   }
   if (row.role !== "assistant") {
     res.status(400).json({ error: "Feedback is only stored for assistant messages" });
+    return;
+  }
+
+  const auth = getAuthContext(req);
+  const conv = await getOwnedConversation(auth, row.conversationId);
+  if (!conv) {
+    res.status(404).json({ error: "Message not found" });
     return;
   }
 
@@ -349,10 +456,8 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     await assertUserTextAllowed(p.extractedText.slice(0, 8000));
   }
 
-  const [conversation] = await db
-    .select()
-    .from(conversations)
-    .where(eq(conversations.id, params.data.id));
+  const auth = getAuthContext(req);
+  const conversation = await getOwnedConversation(auth, params.data.id);
 
   if (!conversation) {
     res.status(404).json({ error: "Conversation not found" });
@@ -392,6 +497,7 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
   const client = getClient(req);
 
   if (text.trim().length > 0) {
+    const offTopicStarted = Date.now();
     const offTopic = await isObviousOffTopic(client, text);
     if (offTopic) {
       res.setHeader("Content-Type", "text/event-stream");
@@ -405,6 +511,14 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
       });
       const nextCount = historyFull.length + 1;
       scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
+      logger.info(
+        {
+          conversationId: params.data.id,
+          durationMs: Date.now() - offTopicStarted,
+          path: "off_topic_canned",
+        },
+        "assistant reply completed",
+      );
       return;
     }
   }
@@ -432,6 +546,7 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     messageLength: text.length,
   });
 
+  const turnStarted = Date.now();
   try {
     const { fullResponse, followUps } = await runAssistantTurn({
       client,
@@ -454,7 +569,25 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
 
     res.write(`data: ${JSON.stringify({ done: true, followUps })}\n\n`);
     res.end();
+    logger.info(
+      {
+        conversationId: params.data.id,
+        durationMs: Date.now() - turnStarted,
+        model,
+        path: "assistant_turn",
+      },
+      "assistant reply completed",
+    );
   } catch (err) {
+    logger.warn(
+      {
+        conversationId: params.data.id,
+        durationMs: Date.now() - turnStarted,
+        model,
+        err,
+      },
+      "assistant turn failed",
+    );
     logAssistantFailure(logger, err);
     if (!res.headersSent && userMessageId != null) {
       await db.delete(messages).where(eq(messages.id, userMessageId));
@@ -489,7 +622,7 @@ router.post("/openai/tts", openaiCostLimiter, async (req, res): Promise<void> =>
 
   const customKey = req.headers["x-custom-api-key"];
   if (customKey && typeof customKey === "string") {
-    const customClient = new OpenAI({ apiKey: customKey });
+    const customClient = new OpenAI({ ...getOpenAIClientOptions(), apiKey: customKey.trim() });
     const mp3 = await customClient.audio.speech.create({
       model: "tts-1",
       voice: "nova",

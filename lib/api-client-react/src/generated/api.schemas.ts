@@ -111,6 +111,11 @@ export interface CreateOpenaiConversationBody {
   title: string;
 }
 
+export interface UpdateOpenaiConversationBody {
+  /** @maxLength 200 */
+  title: string;
+}
+
 export type SendOpenaiMessageBodyDocumentsItemMediaType =
   (typeof SendOpenaiMessageBodyDocumentsItemMediaType)[keyof typeof SendOpenaiMessageBodyDocumentsItemMediaType];
 
@@ -199,4 +204,81 @@ export interface FaqTopicDetail {
   icon: string;
   category: string;
   steps: string[];
+  createdAt?: string;
+}
+
+export interface CreateFaqTopicBody {
+  title: string;
+  description: string;
+  icon?: string;
+  category: string;
+  steps: string[];
+}
+
+export interface UpdateFaqTopicBody {
+  title?: string;
+  description?: string;
+  icon?: string;
+  category?: string;
+  steps?: string[];
+}
+
+export interface AuthUser {
+  id: number;
+  email: string;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser | null;
+}
+
+export interface AuthSessionResponse {
+  user: AuthUser;
+}
+
+export interface RequestAuthCodeBody {
+  email: string;
+}
+
+export interface RequestAuthCodeResponse {
+  ok: boolean;
+  message: string;
+  /** Only returned in development when codes are not emailed */
+  devCode?: string;
+}
+
+export interface VerifyAuthCodeBody {
+  email: string;
+  code: string;
+}
+
+export interface ConversationShareResponse {
+  token: string;
+  sharePath: string;
+  expiresAt?: string | null;
+}
+
+export interface SharedConversationView {
+  title: string;
+  createdAt: string;
+  messages: OpenaiMessage[];
+}
+
+export interface RecordSearchEventBody {
+  query: string;
+  resultCount: number;
+  source?: string;
+}
+
+export type AnalyticsSummaryTopFailedSearchesItem = {
+  query: string;
+  count: number;
+};
+
+export interface AnalyticsSummary {
+  conversationCount: number;
+  messageCount: number;
+  helpfulCount: number;
+  notHelpfulCount: number;
+  topFailedSearches: AnalyticsSummaryTopFailedSearchesItem[];
 }

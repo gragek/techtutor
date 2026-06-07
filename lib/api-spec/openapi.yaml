@@ -10,10 +10,18 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Email sign-in and sessions
   - name: openai
     description: OpenAI AI chat, image, and audio operations
   - name: faq
     description: FAQ topic operations
+  - name: faq-admin
+    description: FAQ content management (admin token)
+  - name: share
+    description: Read-only shared conversations
+  - name: analytics
+    description: Privacy-preserving usage aggregates
 paths:
   /healthz:
     get:
@@ -59,6 +67,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OpenaiConversation"
+    delete:
+      operationId: deleteAllOpenaiConversations
+      tags: [openai]
+      summary: Delete all conversations
+      description: |
+        Permanently deletes every stored conversation and all of its messages.
+        Intended for privacy controls (e.g. clear all history) in a single request.
+      responses:
+        "204":
+          description: All conversations deleted
   /openai/conversations/{id}:
     get:
       operationId: getOpenaiConversation
@@ -83,6 +101,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OpenaiError"
+    patch:
+      operationId: updateOpenaiConversation
+      tags: [openai]
+      summary: Update a conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOpenaiConversationBody"
+      responses:
+        "200":
+          description: Updated conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiConversation"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
     delete:
       operationId: deleteOpenaiConversation
       tags: [openai]
@@ -96,6 +143,30 @@ paths:
       responses:
         "204":
           description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+  /openai/conversations/{id}/share:
+    post:
+      operationId: createConversationShare
+      tags: [openai]
+      summary: Create a read-only share link for a conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "201":
+          description: Share link created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationShareResponse"
         "404":
           description: Not found
           content:
@@ -200,6 +271,124 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OpenaiError"
+  /auth/me:
+    get:
+      operationId: getAuthMe
+      tags: [auth]
+      summary: Current signed-in user
+      responses:
+        "200":
+          description: User or null when signed out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthMeResponse"
+  /auth/request-code:
+    post:
+      operationId: requestAuthCode
+      tags: [auth]
+      summary: Request a sign-in code by email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestAuthCodeBody"
+      responses:
+        "200":
+          description: Code requested
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestAuthCodeResponse"
+  /auth/verify-code:
+    post:
+      operationId: verifyAuthCode
+      tags: [auth]
+      summary: Verify sign-in code and start session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyAuthCodeBody"
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "401":
+          description: Invalid code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+  /auth/logout:
+    post:
+      operationId: logoutAuth
+      tags: [auth]
+      summary: End session
+      responses:
+        "204":
+          description: Signed out
+  /share/{token}:
+    get:
+      operationId: getSharedConversation
+      tags: [share]
+      summary: Get a read-only shared conversation
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Shared conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedConversationView"
+        "404":
+          description: Not found or expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+  /analytics/search-events:
+    post:
+      operationId: recordSearchEvent
+      tags: [analytics]
+      summary: Record an anonymous search (for improving content)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordSearchEventBody"
+      responses:
+        "204":
+          description: Recorded
+  /analytics/summary:
+    get:
+      operationId: getAnalyticsSummary
+      tags: [analytics]
+      summary: Aggregate usage stats (admin)
+      parameters:
+        - name: X-Admin-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsSummary"
   /faq/topics:
     get:
       operationId: listFaqTopics
@@ -214,6 +403,29 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/FaqTopic"
+    post:
+      operationId: createFaqTopic
+      tags: [faq-admin]
+      summary: Create FAQ topic (admin)
+      parameters:
+        - name: X-Admin-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFaqTopicBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaqTopicDetail"
   /faq/topics/{id}:
     get:
       operationId: getFaqTopic
@@ -238,6 +450,52 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OpenaiError"
+    patch:
+      operationId: updateFaqTopic
+      tags: [faq-admin]
+      summary: Update FAQ topic (admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: X-Admin-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateFaqTopicBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FaqTopicDetail"
+    delete:
+      operationId: deleteFaqTopic
+      tags: [faq-admin]
+      summary: Delete FAQ topic (admin)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: X-Admin-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
 components:
   schemas:
     HealthStatus:
@@ -367,6 +625,14 @@ components:
           type: string
       required:
         - title
+    UpdateOpenaiConversationBody:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+      required:
+        - title
     SendOpenaiMessageBody:
       type: object
       properties:
@@ -494,6 +760,9 @@ components:
           type: array
           items:
             type: string
+        createdAt:
+          type: string
+          format: date-time
       required:
         - id
         - title
@@ -501,3 +770,167 @@ components:
         - icon
         - category
         - steps
+    CreateFaqTopicBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        icon:
+          type: string
+        category:
+          type: string
+        steps:
+          type: array
+          items:
+            type: string
+      required:
+        - title
+        - description
+        - category
+        - steps
+    UpdateFaqTopicBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        icon:
+          type: string
+        category:
+          type: string
+        steps:
+          type: array
+          items:
+            type: string
+    AuthUser:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+      required:
+        - id
+        - email
+    AuthMeResponse:
+      type: object
+      properties:
+        user:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/AuthUser"
+      required:
+        - user
+    AuthSessionResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/AuthUser"
+      required:
+        - user
+    RequestAuthCodeBody:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+        - email
+    RequestAuthCodeResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+        devCode:
+          type: string
+          description: Only returned in development when codes are not emailed
+      required:
+        - ok
+        - message
+    VerifyAuthCodeBody:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        code:
+          type: string
+      required:
+        - email
+        - code
+    ConversationShareResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        sharePath:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+        - token
+        - sharePath
+    SharedConversationView:
+      type: object
+      properties:
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/OpenaiMessage"
+      required:
+        - title
+        - createdAt
+        - messages
+    RecordSearchEventBody:
+      type: object
+      properties:
+        query:
+          type: string
+        resultCount:
+          type: integer
+        source:
+          type: string
+      required:
+        - query
+        - resultCount
+    AnalyticsSummary:
+      type: object
+      properties:
+        conversationCount:
+          type: integer
+        messageCount:
+          type: integer
+        helpfulCount:
+          type: integer
+        notHelpfulCount:
+          type: integer
+        topFailedSearches:
+          type: array
+          items:
+            type: object
+            properties:
+              query:
+                type: string
+              count:
+                type: integer
+            required:
+              - query
+              - count
+      required:
+        - conversationCount
+        - messageCount
+        - helpfulCount
+        - notHelpfulCount
+        - topFailedSearches

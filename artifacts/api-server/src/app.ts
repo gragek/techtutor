@@ -1,10 +1,12 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { conditionalJsonBody } from "./lib/json-body";
 import { apiGeneralLimiter } from "./middleware/rate-limit";
+import { attachAuthContext } from "./middleware/auth";
 
 const app: Express = express();
 
@@ -49,11 +51,18 @@ if (corsOrigins) {
         }
         callback(null, allowed.has(origin));
       },
+      credentials: true,
     }),
   );
 } else {
-  app.use(cors());
+  // No allow-list configured: reflect the request origin so credentialed
+  // (cookie-bearing) cross-origin requests work. A wildcard "*" is invalid
+  // when credentials mode is "include" — browsers reject the response.
+  app.use(cors({ origin: true, credentials: true }));
 }
+
+app.use(cookieParser());
+app.use(attachAuthContext);
 
 app.use(conditionalJsonBody);
 app.use(express.urlencoded({ extended: true, limit: "256kb" }));
