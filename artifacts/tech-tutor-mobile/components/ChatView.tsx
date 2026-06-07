@@ -70,6 +70,7 @@ export function ChatView({
   const [isStreaming, setIsStreaming] = useState(false);
   const [showTyping, setShowTyping] = useState(false);
   const [followUps, setFollowUps] = useState<string[]>([]);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 
   const appendTranscript = useCallback((transcript: string) => {
     setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
@@ -253,7 +254,32 @@ export function ChatView({
     }
   }, []);
 
-  const canSend = (input.trim().length > 0 || !!attachment) && !isStreaming;
+  const hasContent = input.trim().length > 0 || !!attachment;
+  const canSend = hasContent && !isStreaming;
+  const onPrimaryPress = useCallback(() => {
+    setAttachMenuOpen(false);
+    if (isStreaming) return;
+    if (isListening) {
+      void toggleListening();
+      return;
+    }
+    if (hasContent) {
+      send(input, attachment);
+      return;
+    }
+    if (speechAvailable) void toggleListening();
+  }, [
+    isStreaming,
+    isListening,
+    hasContent,
+    speechAvailable,
+    toggleListening,
+    send,
+    input,
+    attachment,
+  ]);
+  const primaryDisabled =
+    isStreaming || (!isListening && !hasContent && !speechAvailable);
   const ordered = [...messages].reverse();
   const bottomInset = Platform.OS === "web" ? 16 : insets.bottom;
 
@@ -324,49 +350,77 @@ export function ChatView({
         </View>
       ) : null}
 
+      {attachMenuOpen ? (
+        <View
+          style={[
+            styles.attachMenu,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Pressable
+            onPress={() => {
+              setAttachMenuOpen(false);
+              void pickImage(true);
+            }}
+            style={styles.attachMenuItem}
+            accessibilityLabel="Take a photo"
+          >
+            <Feather name="camera" size={24} color={colors.primary} />
+            <Text
+              style={[
+                styles.attachMenuText,
+                { color: colors.foreground, fontSize: 16 * fontScale },
+              ]}
+            >
+              Take a photo
+            </Text>
+          </Pressable>
+          <View style={[styles.attachMenuDivider, { backgroundColor: colors.border }]} />
+          <Pressable
+            onPress={() => {
+              setAttachMenuOpen(false);
+              void pickImage(false);
+            }}
+            style={styles.attachMenuItem}
+            accessibilityLabel="Choose a photo"
+          >
+            <Feather name="image" size={24} color={colors.primary} />
+            <Text
+              style={[
+                styles.attachMenuText,
+                { color: colors.foreground, fontSize: 16 * fontScale },
+              ]}
+            >
+              Choose a photo
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <View style={styles.inputRow}>
         <Pressable
-          onPress={() => pickImage(false)}
-          style={[styles.iconButton, { backgroundColor: colors.muted }]}
+          onPress={() => setAttachMenuOpen((open) => !open)}
+          style={[
+            styles.iconButton,
+            {
+              backgroundColor: attachMenuOpen ? colors.primary : colors.muted,
+            },
+          ]}
           hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel="Add a photo"
         >
-          <Feather name="image" size={22} color={colors.primary} />
+          <Feather
+            name={attachMenuOpen ? "x" : "plus"}
+            size={24}
+            color={attachMenuOpen ? colors.primaryForeground : colors.primary}
+          />
         </Pressable>
-        <Pressable
-          onPress={() => pickImage(true)}
-          style={[styles.iconButton, { backgroundColor: colors.muted }]}
-          hitSlop={6}
-        >
-          <Feather name="camera" size={22} color={colors.primary} />
-        </Pressable>
-        {speechAvailable ? (
-          <Pressable
-            onPress={() => toggleListening()}
-            disabled={isStreaming}
-            style={[
-              styles.iconButton,
-              {
-                backgroundColor: isListening
-                  ? colors.destructive
-                  : colors.muted,
-              },
-            ]}
-            hitSlop={6}
-            accessibilityLabel={
-              isListening ? "Stop listening" : "Speak your question"
-            }
-          >
-            <Feather
-              name={isListening ? "square" : "mic"}
-              size={22}
-              color={isListening ? colors.destructiveForeground : colors.primary}
-            />
-          </Pressable>
-        ) : null}
 
         <TextInput
           value={input}
           onChangeText={setInput}
+          onFocus={() => setAttachMenuOpen(false)}
           placeholder={isListening ? "Listening…" : "Type your question…"}
           placeholderTextColor={colors.mutedForeground}
           multiline
@@ -383,23 +437,43 @@ export function ChatView({
         />
 
         <Pressable
-          onPress={() => send(input, attachment)}
-          disabled={!canSend}
+          onPress={onPrimaryPress}
+          disabled={primaryDisabled}
           style={[
             styles.sendButton,
             {
-              backgroundColor: canSend ? colors.primary : colors.muted,
+              backgroundColor: isListening
+                ? colors.destructive
+                : primaryDisabled
+                  ? colors.muted
+                  : colors.primary,
             },
           ]}
+          accessibilityRole="button"
+          accessibilityLabel={
+            isListening
+              ? "Stop listening"
+              : hasContent
+                ? "Send"
+                : speechAvailable
+                  ? "Speak your question"
+                  : "Send"
+          }
         >
           {isStreaming ? (
             <ActivityIndicator size="small" color={colors.primaryForeground} />
-          ) : (
+          ) : isListening ? (
             <Feather
-              name="send"
+              name="square"
               size={20}
-              color={canSend ? colors.primaryForeground : colors.mutedForeground}
+              color={colors.destructiveForeground}
             />
+          ) : hasContent ? (
+            <Feather name="send" size={20} color={colors.primaryForeground} />
+          ) : speechAvailable ? (
+            <Feather name="mic" size={22} color={colors.primaryForeground} />
+          ) : (
+            <Feather name="send" size={20} color={colors.mutedForeground} />
           )}
         </Pressable>
       </View>
@@ -643,6 +717,25 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
+  },
+  attachMenu: {
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 10,
+    overflow: "hidden",
+  },
+  attachMenuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+  },
+  attachMenuText: {
+    fontFamily: "Inter_600SemiBold",
+  },
+  attachMenuDivider: {
+    height: 1,
   },
   followUps: {
     gap: 8,
