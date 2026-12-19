@@ -1,9 +1,9 @@
 import fs from "node:fs";
-import OpenAI, { toFile } from "openai";
+import { toFile } from "openai";
 import { Buffer } from "node:buffer";
-import { getOpenAIClientOptions } from "../openai-config";
+import { openai } from "../client";
 
-export const openai = new OpenAI(getOpenAIClientOptions());
+export { openai };
 
 export async function generateImageBuffer(
   prompt: string,

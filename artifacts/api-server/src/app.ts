@@ -96,7 +96,17 @@ app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     next(err);
     return;
   }
-  const any = err as Error & { status?: number; statusCode?: number; type?: string };
+  const any = err as Error & {
+    status?: number;
+    statusCode?: number;
+    type?: string;
+    code?: string;
+  };
+  if (any.code === "openai_not_configured") {
+    logger.error(any.message);
+    res.status(503).json({ error: any.message, code: any.code });
+    return;
+  }
   if (
     any.type === "entity.too.large" ||
     any.status === 413 ||

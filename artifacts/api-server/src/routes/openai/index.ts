@@ -88,7 +88,7 @@ function getClient(req: Request): OpenAI {
       (err as Error & { status?: number }).status = 400;
       throw err;
     }
-    return new OpenAI({ ...getOpenAIClientOptions(), apiKey: trimmed });
+    return new OpenAI(getOpenAIClientOptions(trimmed));
   }
   return openai;
 }
@@ -689,7 +689,7 @@ router.post("/openai/tts", openaiCostLimiter, async (req, res): Promise<void> =>
 
   const customKey = req.headers["x-custom-api-key"];
   if (customKey && typeof customKey === "string") {
-    const customClient = new OpenAI({ ...getOpenAIClientOptions(), apiKey: customKey.trim() });
+    const customClient = new OpenAI(getOpenAIClientOptions(customKey.trim()));
     const mp3 = await customClient.audio.speech.create({
       model: "tts-1",
       voice: "nova",
@@ -705,7 +705,7 @@ router.post("/openai/tts", openaiCostLimiter, async (req, res): Promise<void> =>
     return;
   }
 
-  const buffer = await textToSpeech(text, "nova");
+  const buffer = await textToSpeech(text, "nova", "mp3");
   res.setHeader("Content-Type", "audio/mpeg");
   res.setHeader("Content-Length", buffer.length.toString());
   res.send(buffer);

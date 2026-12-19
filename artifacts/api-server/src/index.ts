@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import { isOpenAIConfigured } from "@workspace/integrations-openai-ai-server";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { initMonitoring } from "./lib/monitoring";
@@ -28,6 +29,11 @@ server = app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  if (!isOpenAIConfigured()) {
+    logger.warn(
+      "OPENAI_API_KEY is not set: AI chat, text-to-speech and image features will fail until it is added to .env",
+    );
+  }
 });
 
 function shutdown(signal: string) {
