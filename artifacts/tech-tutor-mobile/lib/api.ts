@@ -1,15 +1,34 @@
+import Constants from "expo-constants";
 import { fetch as expoFetch } from "expo/fetch";
 
 import type { OpenaiImagePart } from "@workspace/api-client-react";
 
+/** API server port assumed in development when EXPO_PUBLIC_API_URL is unset. */
+const DEV_API_PORT = 4201;
+
 /**
- * Base URL for the shared API server. Expo bundles run outside the web proxy,
- * so they need an absolute URL. The domain is injected at build time and
- * varies between development, preview, and production.
+ * Base URL (origin, no trailing slash) of the shared API server. Expo bundles
+ * run outside the web app's dev proxy, so they need an absolute URL.
+ *
+ * - EXPO_PUBLIC_API_URL (e.g. https://api.example.com or http://192.168.1.20:4201)
+ *   is inlined at bundle time and always wins.
+ * - In development without it, the API is assumed to run on the same machine as
+ *   the Metro bundler, on port 4201.
  */
 export function getApiBaseUrl(): string {
-  const domain = process.env.EXPO_PUBLIC_DOMAIN;
-  return domain ? `https://${domain}` : "";
+  const configured = process.env.EXPO_PUBLIC_API_URL;
+  if (configured && configured.trim()) {
+    return configured.trim().replace(/\/+$/, "");
+  }
+  if (__DEV__) {
+    const metroHost = Constants.expoConfig?.hostUri?.split(":")[0];
+    const webHost =
+      typeof window !== "undefined" && window.location?.hostname
+        ? window.location.hostname
+        : undefined;
+    return `http://${metroHost || webHost || "localhost"}:${DEV_API_PORT}`;
+  }
+  return "";
 }
 
 export type AnswerMode = "quick" | "detailed";
