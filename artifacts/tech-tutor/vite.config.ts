@@ -1,35 +1,28 @@
-import { defineConfig, type ProxyOptions } from "vite";
+import { defineConfig, loadEnv, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 
-const rawPort = process.env.PORT;
+const workspaceRoot = path.resolve(import.meta.dirname, "..", "..");
 
-if (!rawPort) {
-  throw new Error(
-    "PORT environment variable is required but was not provided.",
-  );
-}
+// Values from the workspace-root .env (all keys, not only VITE_*). Only used for
+// dev-server settings below; the client bundle still only sees VITE_* keys.
+const fileEnv = loadEnv(process.env.NODE_ENV ?? "development", workspaceRoot, "");
 
+const rawPort = process.env.PORT ?? "4200";
 const port = Number(rawPort);
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-const basePath = process.env.BASE_PATH;
-
-if (!basePath) {
-  throw new Error(
-    "BASE_PATH environment variable is required but was not provided.",
-  );
-}
+const basePath = process.env.BASE_PATH ?? fileEnv.BASE_PATH ?? "/";
 
 /** Forward /api (and /<base>/api) to the Express API server during dev / preview. */
 const apiProxyTarget =
   process.env.VITE_DEV_API_PROXY ??
-  process.env.API_PROXY_TARGET ??
-  `http://127.0.0.1:${process.env.API_SERVER_PORT ?? "8080"}`;
+  fileEnv.VITE_DEV_API_PROXY ??
+  "http://127.0.0.1:4201";
 
 const trimmedBase =
   basePath === "/" ? "" : basePath.replace(/\/+$/, "");
@@ -53,6 +46,8 @@ const apiProxy: ProxyOptions = {
 export default defineConfig({
   base: basePath,
   plugins: [react(), tailwindcss()],
+  // Read VITE_* variables from the workspace-root .env shared with the API.
+  envDir: workspaceRoot,
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "src"),
@@ -66,8 +61,7 @@ export default defineConfig({
   },
   server: {
     port,
-    host: "0.0.0.0",
-    allowedHosts: true,
+    strictPort: true,
     fs: {
       strict: true,
       deny: ["**/.*"],
@@ -78,8 +72,7 @@ export default defineConfig({
   },
   preview: {
     port,
-    host: "0.0.0.0",
-    allowedHosts: true,
+    strictPort: true,
     proxy: {
       [apiProxyKey]: apiProxy,
     },

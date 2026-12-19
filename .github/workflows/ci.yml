@@ -25,10 +25,10 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://techtutor:techtutor@localhost:5432/techtutor
-      PORT: "8080"
+      PORT: "4201"
       SESSION_SECRET: ci-test-session-secret-min-32-chars-long
       COOKIE_SECURE: "false"
-      CORS_ORIGIN: http://localhost:5000
+      CORS_ORIGIN: http://localhost:4200
       NODE_ENV: test
 
     steps:
@@ -36,7 +36,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 11
 
       - uses: actions/setup-node@v4
         with:

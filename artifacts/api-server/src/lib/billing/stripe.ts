@@ -24,7 +24,7 @@ export function getStripe(): Stripe | null {
 function appBaseUrl(): string {
   const fromEnv = process.env.APP_PUBLIC_URL?.trim() || process.env.CORS_ORIGIN?.split(",")[0]?.trim();
   if (fromEnv) return fromEnv.replace(/\/+$/, "");
-  return "http://localhost:5000";
+  return "http://localhost:4200";
 }
 
 export type PlanPricing = {
