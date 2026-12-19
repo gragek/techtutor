@@ -1,2 +1,0 @@
-- [TechTutor API cookie auth](techtutor-api-auth.md) — shared API enforces cookie-based anonymous/session ownership; any manual (non-generated-client) fetch must set credentials:"include".
-- [Expo Go native module guarding](expo-native-module-guarding.md) — native-only modules (e.g. expo-speech-recognition) crash at import in Expo Go; load via try/catch require + degrade.

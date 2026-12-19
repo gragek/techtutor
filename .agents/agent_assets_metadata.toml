@@ -1,8 +1,0 @@
-uploads = []
-outputs = []
-
-[[generated]]
-id = "eRbQA2rB-HIuiLGXkpR06"
-uri = "file://artifacts/tech-tutor-mobile/assets/images/icon.png"
-type = "image"
-title = "generated_image"
