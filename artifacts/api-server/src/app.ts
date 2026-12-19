@@ -7,12 +7,26 @@ import { logger } from "./lib/logger";
 import { conditionalJsonBody } from "./lib/json-body";
 import { apiGeneralLimiter } from "./middleware/rate-limit";
 import { attachAuthContext } from "./middleware/auth";
+import { stripeWebhookHandler } from "./routes/billing/handlers";
+import { requireCorsOriginInProduction } from "./lib/config";
+import { captureException } from "./lib/monitoring";
 
 const app: Express = express();
 
 app.disable("x-powered-by");
 
 app.set("trust proxy", 1);
+
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  next();
+});
 
 app.use(
   pinoHttp({
@@ -34,6 +48,11 @@ app.use(
   }),
 );
 
+if (requireCorsOriginInProduction()) {
+  logger.error("CORS_ORIGIN must be set in production");
+  process.exit(1);
+}
+
 const corsOrigins = process.env.CORS_ORIGIN?.trim();
 if (corsOrigins) {
   const allowed = new Set(
@@ -54,12 +73,15 @@ if (corsOrigins) {
       credentials: true,
     }),
   );
-} else {
-  // No allow-list configured: reflect the request origin so credentialed
-  // (cookie-bearing) cross-origin requests work. A wildcard "*" is invalid
-  // when credentials mode is "include" — browsers reject the response.
+} else if (process.env.NODE_ENV !== "production") {
   app.use(cors({ origin: true, credentials: true }));
 }
+
+app.post(
+  "/api/billing/webhook",
+  express.raw({ type: "application/json" }),
+  stripeWebhookHandler,
+);
 
 app.use(cookieParser());
 app.use(attachAuthContext);
@@ -91,6 +113,7 @@ app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
         : 500;
   if (status >= 500) {
     logger.error({ err }, "Server error");
+    captureException(err);
     res.status(500).json({ error: "Something went wrong. Please try again later." });
     return;
   }

@@ -50,6 +50,16 @@ import {
 } from "../../lib/off-topic-gate";
 import { getAuthContext } from "../../lib/auth-context";
 import {
+  assertAiMessageAllowed,
+  assertTtsAllowed,
+  recordAiMessageUsage,
+  recordTtsUsage,
+} from "../../lib/billing/usage";
+import {
+  hasCustomApiKeyHeader,
+  UsageLimitError,
+} from "../../lib/billing/entitlements";
+import {
   getOwnedConversation,
   newConversationValues,
   ownershipCondition,
@@ -484,6 +494,22 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     return;
   }
 
+  if (!hasCustomApiKeyHeader(req.headers["x-custom-api-key"])) {
+    try {
+      await assertAiMessageAllowed(auth);
+    } catch (e) {
+      if (e instanceof UsageLimitError) {
+        res.status(402).json({
+          error: e.message,
+          code: e.code,
+          limitType: e.limitType,
+        });
+        return;
+      }
+      throw e;
+    }
+  }
+
   const combinedAttachments: MessageAttachment[] | null =
     imageAttachments.length + pdfAttachments.length > 0
       ? [...imageAttachments, ...pdfAttachments]
@@ -527,6 +553,9 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     });
     const nextCount = historyFull.length + 1;
     scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
+    if (!hasCustomApiKeyHeader(req.headers["x-custom-api-key"])) {
+      await recordAiMessageUsage(auth);
+    }
     logger.info(
       {
         conversationId: params.data.id,
@@ -585,6 +614,10 @@ router.post("/openai/conversations/:id/messages", openaiCostLimiter, async (req,
     const nextCount = historyFull.length + 1;
     scheduleConversationSummaryRefresh(client, params.data.id, nextCount);
 
+    if (!hasCustomApiKeyHeader(req.headers["x-custom-api-key"])) {
+      await recordAiMessageUsage(auth);
+    }
+
     res.end();
     logger.info(
       {
@@ -637,6 +670,23 @@ router.post("/openai/tts", openaiCostLimiter, async (req, res): Promise<void> =>
 
   await assertUserTextAllowed(text);
 
+  const auth = getAuthContext(req);
+  if (!hasCustomApiKeyHeader(req.headers["x-custom-api-key"])) {
+    try {
+      await assertTtsAllowed(auth);
+    } catch (e) {
+      if (e instanceof UsageLimitError) {
+        res.status(402).json({
+          error: e.message,
+          code: e.code,
+          limitType: e.limitType,
+        });
+        return;
+      }
+      throw e;
+    }
+  }
+
   const customKey = req.headers["x-custom-api-key"];
   if (customKey && typeof customKey === "string") {
     const customClient = new OpenAI({ ...getOpenAIClientOptions(), apiKey: customKey.trim() });
@@ -649,6 +699,9 @@ router.post("/openai/tts", openaiCostLimiter, async (req, res): Promise<void> =>
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Content-Length", buffer.length.toString());
     res.send(buffer);
+    if (!hasCustomApiKeyHeader(req.headers["x-custom-api-key"])) {
+      await recordTtsUsage(auth);
+    }
     return;
   }
 
@@ -656,6 +709,9 @@ router.post("/openai/tts", openaiCostLimiter, async (req, res): Promise<void> =>
   res.setHeader("Content-Type", "audio/mpeg");
   res.setHeader("Content-Length", buffer.length.toString());
   res.send(buffer);
+  if (!hasCustomApiKeyHeader(req.headers["x-custom-api-key"])) {
+    await recordTtsUsage(auth);
+  }
 });
 
 export default router;

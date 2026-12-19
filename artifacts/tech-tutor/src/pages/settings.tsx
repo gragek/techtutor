@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useTheme } from "next-themes";
 import { Link } from "wouter";
 import {
@@ -27,8 +27,12 @@ import {
   Monitor,
   Shield,
   User,
+  Crown,
+  Download,
+  Mail,
 } from "lucide-react";
 import { AccountSignIn } from "@/components/account-sign-in";
+import { SubscriptionCard } from "@/components/subscription-card";
 import { fetchAnalyticsSummary, readFaqAdminToken, writeFaqAdminToken } from "@/lib/admin-api";
 import type { AnalyticsSummary } from "@workspace/api-client-react";
 import { Textarea } from "@/components/ui/textarea";
@@ -44,7 +48,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { deleteAllOpenaiConversations, useListOpenaiConversations } from "@workspace/api-client-react";
+import { deleteAllOpenaiConversations, useListOpenaiConversations, getGetAuthMeQueryKey, useGetAuthMe, useGetSiteMeta, useDeleteAuthAccount, exportAuthData } from "@workspace/api-client-react";
 import { useRouteMeta } from "@/hooks/use-route-meta";
 
 export default function Settings() {
@@ -85,11 +89,35 @@ export default function Settings() {
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [exportingData, setExportingData] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { data: me } = useGetAuthMe();
+  const { data: siteMeta } = useGetSiteMeta();
+  const deleteAccount = useDeleteAuthAccount();
+  const showDeveloperMode =
+    import.meta.env.VITE_ENABLE_DEVELOPER_MODE === "true" ||
+    siteMeta?.developerFeaturesEnabled === true;
   const { data: conversationsForPrivacy, isLoading: conversationsLoading } =
     useListOpenaiConversations();
   const hasConversationHistory = (conversationsForPrivacy?.length ?? 0) > 0;
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const billing = params.get("billing");
+    if (billing === "success") {
+      void queryClient.invalidateQueries({ queryKey: getGetAuthMeQueryKey() });
+      toast({
+        title: "Welcome to TechTutor Plus",
+        description: "You now have unlimited questions and read-aloud.",
+      });
+    }
+    if (billing === "success" || billing === "cancel") {
+      window.history.replaceState({}, "", `${import.meta.env.BASE_URL}settings`.replace(/\/+/g, "/"));
+    }
+  }, [queryClient, toast]);
 
   const handleClearHistory = async () => {
     setClearingAll(true);
@@ -124,6 +152,59 @@ export default function Settings() {
     } finally {
       setClearingAll(false);
       setClearDialogOpen(false);
+    }
+  };
+
+  const handleExportData = async () => {
+    if (!me?.user) {
+      toast({
+        title: "Sign in first",
+        description: "Export is available for signed-in accounts.",
+      });
+      return;
+    }
+    setExportingData(true);
+    try {
+      const data = await exportAuthData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `techtutor-export-${me.user.id}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast({ title: "Export downloaded" });
+    } catch (e) {
+      toast({
+        variant: "destructive",
+        title: "Could not export data",
+        description: e instanceof Error ? e.message : "Try again later.",
+      });
+    } finally {
+      setExportingData(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setDeletingAccount(true);
+    try {
+      await deleteAccount.mutateAsync();
+      await queryClient.invalidateQueries({ queryKey: getGetAuthMeQueryKey() });
+      toast({
+        title: "Account deleted",
+        description: "Your account and server-stored data have been removed.",
+      });
+      setDeleteDialogOpen(false);
+    } catch (e) {
+      toast({
+        variant: "destructive",
+        title: "Could not delete account",
+        description: e instanceof Error ? e.message : "Try again later.",
+      });
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -247,6 +328,25 @@ export default function Settings() {
           <CardHeader className="pb-4">
             <div className="flex items-center gap-3">
               <div className="bg-primary/10 p-2 rounded-lg text-primary">
+                <Crown className="w-6 h-6" />
+              </div>
+              <div>
+                <CardTitle className="text-2xl font-serif">Your plan</CardTitle>
+                <CardDescription className="text-lg mt-1">
+                  Free daily limits or unlimited TechTutor Plus.
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <SubscriptionCard />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-4">
+            <div className="flex items-center gap-3">
+              <div className="bg-primary/10 p-2 rounded-lg text-primary">
                 <User className="w-6 h-6" />
               </div>
               <div>
@@ -259,6 +359,62 @@ export default function Settings() {
           </CardHeader>
           <CardContent>
             <AccountSignIn />
+            {me?.user ? (
+              <div className="mt-6 pt-6 border-t space-y-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full rounded-xl text-lg"
+                  disabled={exportingData}
+                  onClick={() => void handleExportData()}
+                >
+                  {exportingData ? (
+                    <Loader2 className="w-5 h-5 mr-2 animate-spin" aria-hidden />
+                  ) : (
+                    <Download className="w-5 h-5 mr-2" aria-hidden />
+                  )}
+                  Download my data
+                </Button>
+                <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full rounded-xl text-lg text-destructive border-destructive/30 hover:bg-destructive/10"
+                    >
+                      <Trash2 className="w-5 h-5 mr-2" aria-hidden />
+                      Delete my account
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle className="text-2xl font-serif">
+                        Delete your account?
+                      </AlertDialogTitle>
+                      <AlertDialogDescription className="text-lg">
+                        This permanently removes your account, subscriptions, and all saved
+                        conversations. This cannot be undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel disabled={deletingAccount}>Cancel</AlertDialogCancel>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        disabled={deletingAccount}
+                        onClick={() => void handleDeleteAccount()}
+                      >
+                        {deletingAccount ? (
+                          <Loader2 className="w-5 h-5 animate-spin" aria-hidden />
+                        ) : (
+                          "Yes, delete account"
+                        )}
+                      </Button>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -455,6 +611,7 @@ export default function Settings() {
           </CardContent>
         </Card>
 
+        {showDeveloperMode ? (
         <Card>
           <CardHeader className="pb-4">
             <div className="flex items-center gap-3">
@@ -603,6 +760,7 @@ export default function Settings() {
             )}
           </CardContent>
         </Card>
+        ) : null}
 
         <Card>
           <CardHeader className="pb-4">
@@ -700,6 +858,14 @@ export default function Settings() {
             </div>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
+            {siteMeta?.supportEmail ? (
+              <Button variant="outline" className="rounded-xl text-lg" asChild>
+                <a href={`mailto:${siteMeta.supportEmail}`}>
+                  <Mail className="w-5 h-5 mr-2" aria-hidden />
+                  Contact support
+                </a>
+              </Button>
+            ) : null}
             <Button variant="outline" className="rounded-xl text-lg" asChild>
               <Link href="/privacy">Privacy</Link>
             </Button>

@@ -28,12 +28,14 @@ interface MessageBubbleProps {
   message: ChatMessage;
   fontScale: number;
   ttsEnabled: boolean;
+  onFeedback?: (serverId: number, rating: 1 | -1) => void;
 }
 
 export function MessageBubble({
   message,
   fontScale,
   ttsEnabled,
+  onFeedback,
 }: MessageBubbleProps) {
   const colors = useColors();
   const { state, toggle } = useTts();
@@ -136,6 +138,59 @@ export function MessageBubble({
           </Text>
         </Pressable>
       ) : null}
+
+      {!isUser && message.serverId != null && onFeedback ? (
+        <View style={styles.feedbackRow}>
+          <Text
+            style={[
+              styles.feedbackLabel,
+              { color: colors.mutedForeground, fontSize: 13 * fontScale },
+            ]}
+          >
+            Helpful?
+          </Text>
+          <Pressable
+            onPress={() => onFeedback(message.serverId!, 1)}
+            style={[
+              styles.feedbackBtn,
+              {
+                borderColor: colors.border,
+                backgroundColor:
+                  message.userFeedback === 1 ? colors.primary : colors.card,
+              },
+            ]}
+            accessibilityLabel="Helpful"
+          >
+            <Feather
+              name="thumbs-up"
+              size={16}
+              color={
+                message.userFeedback === 1
+                  ? colors.primaryForeground
+                  : colors.primary
+              }
+            />
+          </Pressable>
+          <Pressable
+            onPress={() => onFeedback(message.serverId!, -1)}
+            style={[
+              styles.feedbackBtn,
+              {
+                borderColor: colors.border,
+                backgroundColor:
+                  message.userFeedback === -1 ? "#dc2626" : colors.card,
+              },
+            ]}
+            accessibilityLabel="Not helpful"
+          >
+            <Feather
+              name="thumbs-down"
+              size={16}
+              color={message.userFeedback === -1 ? "#ffffff" : colors.primary}
+            />
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -179,5 +234,19 @@ const styles = StyleSheet.create({
   },
   ttsLabel: {
     fontFamily: "Inter_600SemiBold",
+  },
+  feedbackRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 6,
+  },
+  feedbackLabel: {
+    fontFamily: "Inter_400Regular",
+  },
+  feedbackBtn: {
+    borderWidth: 1,
+    borderRadius: 999,
+    padding: 8,
   },
 });

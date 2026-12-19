@@ -21,6 +21,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   images?: string[];
+  userFeedback?: number | null;
 }
 
 export interface SendMessagePayload {
@@ -64,6 +65,19 @@ export async function streamAssistantReply(
   );
 
   if (!res.ok) {
+    if (res.status === 402) {
+      let message = "You've reached today's free limit. Upgrade to TechTutor Plus for unlimited help.";
+      try {
+        const body = (await res.json()) as { error?: string };
+        if (body.error?.trim()) message = body.error.trim();
+      } catch {
+        /* ignore */
+      }
+      const err = new Error(message);
+      (err as Error & { status?: number; code?: string }).status = 402;
+      (err as Error & { code?: string }).code = "usage_limit_exceeded";
+      throw err;
+    }
     throw new Error(`Request failed (${res.status})`);
   }
 

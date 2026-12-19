@@ -20,9 +20,12 @@ import type {
   AnalyticsSummary,
   AuthMeResponse,
   AuthSessionResponse,
+  BillingCheckoutResponse,
+  BillingUsageResponse,
   ConversationShareResponse,
   CreateFaqTopicBody,
   CreateOpenaiConversationBody,
+  ExportAuthData200,
   FaqTopic,
   FaqTopicDetail,
   HealthStatus,
@@ -31,12 +34,14 @@ import type {
   OpenaiError,
   OpenaiMessage,
   OpenaiMessageFeedbackBody,
+  PlanPricing,
   RecordSearchEventBody,
   RequestAuthCodeBody,
   RequestAuthCodeResponse,
   SendOpenaiMessageBody,
   SendOpenaiVoiceMessageBody,
   SharedConversationView,
+  SiteMetaResponse,
   UpdateFaqTopicBody,
   UpdateOpenaiConversationBody,
   VerifyAuthCodeBody,
@@ -74,7 +79,7 @@ export const getHealthCheckQueryKey = () => {
 
 export const getHealthCheckQueryOptions = <
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<HealthStatus>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof healthCheck>>,
@@ -101,7 +106,7 @@ export const getHealthCheckQueryOptions = <
 export type HealthCheckQueryResult = NonNullable<
   Awaited<ReturnType<typeof healthCheck>>
 >;
-export type HealthCheckQueryError = ErrorType<unknown>;
+export type HealthCheckQueryError = ErrorType<HealthStatus>;
 
 /**
  * @summary Health check
@@ -109,7 +114,7 @@ export type HealthCheckQueryError = ErrorType<unknown>;
 
 export function useHealthCheck<
   TData = Awaited<ReturnType<typeof healthCheck>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<HealthStatus>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof healthCheck>>,
@@ -1393,6 +1398,549 @@ export const useLogoutAuth = <
   TContext
 > => {
   return useMutation(getLogoutAuthMutationOptions(options));
+};
+
+/**
+ * @summary Download account data export
+ */
+export const getExportAuthDataUrl = () => {
+  return `/api/auth/export`;
+};
+
+export const exportAuthData = async (
+  options?: RequestInit,
+): Promise<ExportAuthData200> => {
+  return customFetch<ExportAuthData200>(getExportAuthDataUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getExportAuthDataQueryKey = () => {
+  return [`/api/auth/export`] as const;
+};
+
+export const getExportAuthDataQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportAuthData>>,
+  TError = ErrorType<OpenaiError>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof exportAuthData>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportAuthDataQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportAuthData>>> = ({
+    signal,
+  }) => exportAuthData({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportAuthData>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ExportAuthDataQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportAuthData>>
+>;
+export type ExportAuthDataQueryError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Download account data export
+ */
+
+export function useExportAuthData<
+  TData = Awaited<ReturnType<typeof exportAuthData>>,
+  TError = ErrorType<OpenaiError>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof exportAuthData>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getExportAuthDataQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Permanently delete account and data
+ */
+export const getDeleteAuthAccountUrl = () => {
+  return `/api/auth/account`;
+};
+
+export const deleteAuthAccount = async (
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteAuthAccountUrl(), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteAuthAccountMutationOptions = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteAuthAccount>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteAuthAccount>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["deleteAuthAccount"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteAuthAccount>>,
+    void
+  > = () => {
+    return deleteAuthAccount(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteAuthAccountMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteAuthAccount>>
+>;
+
+export type DeleteAuthAccountMutationError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Permanently delete account and data
+ */
+export const useDeleteAuthAccount = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteAuthAccount>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteAuthAccount>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getDeleteAuthAccountMutationOptions(options));
+};
+
+/**
+ * @summary Public site metadata
+ */
+export const getGetSiteMetaUrl = () => {
+  return `/api/site/meta`;
+};
+
+export const getSiteMeta = async (
+  options?: RequestInit,
+): Promise<SiteMetaResponse> => {
+  return customFetch<SiteMetaResponse>(getGetSiteMetaUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSiteMetaQueryKey = () => {
+  return [`/api/site/meta`] as const;
+};
+
+export const getGetSiteMetaQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSiteMeta>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSiteMeta>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSiteMetaQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSiteMeta>>> = ({
+    signal,
+  }) => getSiteMeta({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSiteMeta>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSiteMetaQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSiteMeta>>
+>;
+export type GetSiteMetaQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Public site metadata
+ */
+
+export function useGetSiteMeta<
+  TData = Awaited<ReturnType<typeof getSiteMeta>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSiteMeta>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSiteMetaQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Current plan and free-tier usage
+ */
+export const getGetBillingUsageUrl = () => {
+  return `/api/billing/usage`;
+};
+
+export const getBillingUsage = async (
+  options?: RequestInit,
+): Promise<BillingUsageResponse> => {
+  return customFetch<BillingUsageResponse>(getGetBillingUsageUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetBillingUsageQueryKey = () => {
+  return [`/api/billing/usage`] as const;
+};
+
+export const getGetBillingUsageQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBillingUsage>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getBillingUsage>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetBillingUsageQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBillingUsage>>> = ({
+    signal,
+  }) => getBillingUsage({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBillingUsage>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetBillingUsageQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBillingUsage>>
+>;
+export type GetBillingUsageQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Current plan and free-tier usage
+ */
+
+export function useGetBillingUsage<
+  TData = Awaited<ReturnType<typeof getBillingUsage>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getBillingUsage>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetBillingUsageQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Plus plan pricing from Stripe
+ */
+export const getGetBillingPlanUrl = () => {
+  return `/api/billing/plan`;
+};
+
+export const getBillingPlan = async (
+  options?: RequestInit,
+): Promise<PlanPricing> => {
+  return customFetch<PlanPricing>(getGetBillingPlanUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetBillingPlanQueryKey = () => {
+  return [`/api/billing/plan`] as const;
+};
+
+export const getGetBillingPlanQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBillingPlan>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getBillingPlan>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetBillingPlanQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBillingPlan>>> = ({
+    signal,
+  }) => getBillingPlan({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBillingPlan>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetBillingPlanQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBillingPlan>>
+>;
+export type GetBillingPlanQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Plus plan pricing from Stripe
+ */
+
+export function useGetBillingPlan<
+  TData = Awaited<ReturnType<typeof getBillingPlan>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getBillingPlan>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetBillingPlanQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Start Stripe checkout for TechTutor Plus
+ */
+export const getCreateBillingCheckoutUrl = () => {
+  return `/api/billing/checkout`;
+};
+
+export const createBillingCheckout = async (
+  options?: RequestInit,
+): Promise<BillingCheckoutResponse> => {
+  return customFetch<BillingCheckoutResponse>(getCreateBillingCheckoutUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getCreateBillingCheckoutMutationOptions = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createBillingCheckout>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createBillingCheckout>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["createBillingCheckout"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createBillingCheckout>>,
+    void
+  > = () => {
+    return createBillingCheckout(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateBillingCheckoutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createBillingCheckout>>
+>;
+
+export type CreateBillingCheckoutMutationError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Start Stripe checkout for TechTutor Plus
+ */
+export const useCreateBillingCheckout = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createBillingCheckout>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createBillingCheckout>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getCreateBillingCheckoutMutationOptions(options));
+};
+
+/**
+ * @summary Open Stripe customer portal
+ */
+export const getCreateBillingPortalUrl = () => {
+  return `/api/billing/portal`;
+};
+
+export const createBillingPortal = async (
+  options?: RequestInit,
+): Promise<BillingCheckoutResponse> => {
+  return customFetch<BillingCheckoutResponse>(getCreateBillingPortalUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getCreateBillingPortalMutationOptions = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createBillingPortal>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createBillingPortal>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["createBillingPortal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createBillingPortal>>,
+    void
+  > = () => {
+    return createBillingPortal(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateBillingPortalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createBillingPortal>>
+>;
+
+export type CreateBillingPortalMutationError = ErrorType<OpenaiError>;
+
+/**
+ * @summary Open Stripe customer portal
+ */
+export const useCreateBillingPortal = <
+  TError = ErrorType<OpenaiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createBillingPortal>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createBillingPortal>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getCreateBillingPortalMutationOptions(options));
 };
 
 /**

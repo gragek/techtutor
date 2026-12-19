@@ -40,6 +40,7 @@ import { QueryErrorPanel, queryErrorMessage } from "@/components/query-error-pan
 import { ConversationTitleEditor } from "@/components/conversation-title-editor";
 import { AssistantContent } from "@/components/assistant-content";
 import { ScamSafetyBanner } from "@/components/scam-safety-banner";
+import { UsagePaywallDialog } from "@/components/usage-paywall";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { friendlyRateLimitToastDescription } from "@/lib/http-error-messages";
 import {
@@ -258,6 +259,8 @@ export default function Ask() {
   const [currentStreamMessage, setCurrentStreamMessage] = useState("");
   const [streamImageList, setStreamImageList] = useState<{ src: string; alt: string }[]>([]);
   const [followUpSuggestions, setFollowUpSuggestions] = useState<string[]>([]);
+  const [paywallOpen, setPaywallOpen] = useState(false);
+  const [paywallMessage, setPaywallMessage] = useState<string | undefined>();
   const [seedTopicTitle, setSeedTopicTitle] = useState<string | null>(null);
   const draftConvLoadedRef = useRef<number | null>(null);
 
@@ -626,6 +629,13 @@ export default function Ask() {
       );
 
       if (!response.ok) {
+        if (response.status === 402) {
+          const detail = await readHttpErrorDetail(response);
+          setPaywallMessage(detail);
+          setPaywallOpen(true);
+          setMessages((prev) => prev.filter((m) => m.id !== tempUserMsgId));
+          return;
+        }
         const detail = await readHttpErrorDetail(response);
         const title =
           response.status === 429
@@ -1306,6 +1316,11 @@ export default function Ask() {
           </Button>
         </div>
       </div>
+      <UsagePaywallDialog
+        open={paywallOpen}
+        onOpenChange={setPaywallOpen}
+        message={paywallMessage}
+      />
     </div>
   );
 }

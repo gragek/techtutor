@@ -53,6 +53,37 @@ export default function Privacy() {
           </section>
 
           <section className="space-y-2">
+            <h2 className="text-2xl font-serif font-bold text-primary">Cookies</h2>
+            <p className="text-muted-foreground">
+              We use essential cookies to keep you signed in and remember your session. Preference
+              cookies may be stored locally in your browser. You can dismiss the cookie notice on
+              first visit; we do not use third-party advertising cookies.
+            </p>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-2xl font-serif font-bold text-primary">Subscriptions &amp; billing</h2>
+            <p className="text-muted-foreground">
+              Free accounts include daily limits on questions and read-aloud. TechTutor Plus
+              subscriptions are processed by Stripe. Payment details are stored by Stripe, not on
+              our servers.
+            </p>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-2xl font-serif font-bold text-primary">Export &amp; deletion</h2>
+            <p className="text-muted-foreground">
+              When signed in, you can download a copy of your account data or permanently delete
+              your account from{" "}
+              <Link href="/settings" className="text-primary underline font-medium">
+                Settings
+              </Link>
+              . Deleting your account removes conversations, usage records, and subscription links
+              tied to your email.
+            </p>
+          </section>
+
+          <section className="space-y-2">
             <h2 className="text-2xl font-serif font-bold text-primary">Your controls</h2>
             <p className="text-muted-foreground">
               Delete individual chats from History, or clear everything in{" "}

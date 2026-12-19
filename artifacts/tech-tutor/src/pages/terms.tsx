@@ -59,6 +59,23 @@ export default function Terms() {
           </section>
 
           <section className="space-y-2">
+            <h2 className="text-2xl font-serif font-bold text-primary">Subscriptions</h2>
+            <p className="text-muted-foreground">
+              TechTutor Plus removes daily question and read-aloud limits. Subscriptions renew
+              automatically until cancelled in the billing portal. Refunds follow Stripe and your
+              local consumer rules.
+            </p>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-2xl font-serif font-bold text-primary">Account deletion</h2>
+            <p className="text-muted-foreground">
+              You may delete your account at any time from Settings. Deletion is permanent and
+              removes saved conversations on our servers.
+            </p>
+          </section>
+
+          <section className="space-y-2">
             <h2 className="text-2xl font-serif font-bold text-primary">Availability</h2>
             <p className="text-muted-foreground">
               We may update, limit, or discontinue features. Offline mode may show cached guides but cannot

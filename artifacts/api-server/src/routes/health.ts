@@ -1,11 +1,12 @@
 import { Router, type IRouter } from "express";
-import { HealthCheckResponse } from "@workspace/api-zod";
+import { runHealthChecks } from "../lib/health-check";
 
 const router: IRouter = Router();
 
-router.get("/healthz", (_req, res) => {
-  const data = HealthCheckResponse.parse({ status: "ok" });
-  res.json(data);
+router.get("/healthz", async (_req, res) => {
+  const health = await runHealthChecks();
+  const code = health.status === "error" ? 503 : 200;
+  res.status(code).json(health);
 });
 
 export default router;

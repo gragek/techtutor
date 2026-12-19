@@ -5,8 +5,55 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type HealthStatusStatus =
+  (typeof HealthStatusStatus)[keyof typeof HealthStatusStatus];
+
+export const HealthStatusStatus = {
+  ok: "ok",
+  degraded: "degraded",
+  error: "error",
+} as const;
+
+export type HealthStatusChecksDatabase =
+  (typeof HealthStatusChecksDatabase)[keyof typeof HealthStatusChecksDatabase];
+
+export const HealthStatusChecksDatabase = {
+  ok: "ok",
+  error: "error",
+} as const;
+
+export type HealthStatusChecksStripe =
+  (typeof HealthStatusChecksStripe)[keyof typeof HealthStatusChecksStripe];
+
+export const HealthStatusChecksStripe = {
+  ok: "ok",
+  skipped: "skipped",
+  error: "error",
+} as const;
+
+export type HealthStatusChecks = {
+  database: HealthStatusChecksDatabase;
+  stripe: HealthStatusChecksStripe;
+};
+
 export interface HealthStatus {
-  status: string;
+  status: HealthStatusStatus;
+  checks: HealthStatusChecks;
+}
+
+export interface SiteMetaResponse {
+  supportEmail: string;
+  companyName: string;
+  developerFeaturesEnabled: boolean;
+}
+
+export interface PlanPricing {
+  configured: boolean;
+  name: string;
+  amount?: number | null;
+  currency?: string | null;
+  interval?: string | null;
+  formatted?: string | null;
 }
 
 export interface OpenaiConversation {
@@ -228,8 +275,48 @@ export interface AuthUser {
   email: string;
 }
 
+export type AuthMeResponsePlan =
+  (typeof AuthMeResponsePlan)[keyof typeof AuthMeResponsePlan];
+
+export const AuthMeResponsePlan = {
+  free: "free",
+  premium: "premium",
+} as const;
+
+export interface UsageSnapshot {
+  aiMessagesUsed: number;
+  aiMessagesLimit: number;
+  ttsUsed: number;
+  ttsLimit: number;
+  resetsAt: string;
+}
+
 export interface AuthMeResponse {
   user: AuthUser | null;
+  plan: AuthMeResponsePlan;
+  isPremium: boolean;
+  usage?: UsageSnapshot | null;
+  billingConfigured: boolean;
+}
+
+export type BillingUsageResponsePlan =
+  (typeof BillingUsageResponsePlan)[keyof typeof BillingUsageResponsePlan];
+
+export const BillingUsageResponsePlan = {
+  free: "free",
+  premium: "premium",
+} as const;
+
+export interface BillingUsageResponse {
+  plan: BillingUsageResponsePlan;
+  isPremium: boolean;
+  usage?: UsageSnapshot | null;
+  billingConfigured: boolean;
+  pricing: PlanPricing;
+}
+
+export interface BillingCheckoutResponse {
+  url: string;
 }
 
 export interface AuthSessionResponse {
@@ -282,3 +369,5 @@ export interface AnalyticsSummary {
   notHelpfulCount: number;
   topFailedSearches: AnalyticsSummaryTopFailedSearchesItem[];
 }
+
+export type ExportAuthData200 = { [key: string]: unknown };

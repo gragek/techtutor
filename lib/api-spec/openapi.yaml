@@ -12,6 +12,8 @@ tags:
     description: Health operations
   - name: auth
     description: Email sign-in and sessions
+  - name: billing
+    description: Subscriptions and free-tier usage
   - name: openai
     description: OpenAI AI chat, image, and audio operations
   - name: faq
@@ -31,7 +33,13 @@ paths:
       description: Returns server health status
       responses:
         "200":
-          description: Healthy
+          description: Healthy or degraded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+        "503":
+          description: Unhealthy (database unavailable)
           content:
             application/json:
               schema:
@@ -333,6 +341,134 @@ paths:
       responses:
         "204":
           description: Signed out
+  /auth/export:
+    get:
+      operationId: exportAuthData
+      tags: [auth]
+      summary: Download account data export
+      responses:
+        "200":
+          description: JSON export of account data
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          description: Sign in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+        "404":
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+  /auth/account:
+    delete:
+      operationId: deleteAuthAccount
+      tags: [auth]
+      summary: Permanently delete account and data
+      responses:
+        "204":
+          description: Account deleted
+        "401":
+          description: Sign in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+        "404":
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+  /site/meta:
+    get:
+      operationId: getSiteMeta
+      tags: [auth]
+      summary: Public site metadata
+      responses:
+        "200":
+          description: Site metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteMetaResponse"
+  /billing/usage:
+    get:
+      operationId: getBillingUsage
+      tags: [billing]
+      summary: Current plan and free-tier usage
+      responses:
+        "200":
+          description: Billing snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingUsageResponse"
+  /billing/plan:
+    get:
+      operationId: getBillingPlan
+      tags: [billing]
+      summary: Plus plan pricing from Stripe
+      responses:
+        "200":
+          description: Plan pricing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanPricing"
+  /billing/checkout:
+    post:
+      operationId: createBillingCheckout
+      tags: [billing]
+      summary: Start Stripe checkout for TechTutor Plus
+      responses:
+        "200":
+          description: Checkout URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingCheckoutResponse"
+        "401":
+          description: Sign in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+        "503":
+          description: Billing not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+  /billing/portal:
+    post:
+      operationId: createBillingPortal
+      tags: [billing]
+      summary: Open Stripe customer portal
+      responses:
+        "200":
+          description: Portal URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingCheckoutResponse"
+        "401":
+          description: Sign in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
+        "503":
+          description: Billing not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenaiError"
   /share/{token}:
     get:
       operationId: getSharedConversation
@@ -503,8 +639,57 @@ components:
       properties:
         status:
           type: string
+          enum: [ok, degraded, error]
+        checks:
+          type: object
+          properties:
+            database:
+              type: string
+              enum: [ok, error]
+            stripe:
+              type: string
+              enum: [ok, skipped, error]
+          required:
+            - database
+            - stripe
       required:
         - status
+        - checks
+    SiteMetaResponse:
+      type: object
+      properties:
+        supportEmail:
+          type: string
+        companyName:
+          type: string
+        developerFeaturesEnabled:
+          type: boolean
+      required:
+        - supportEmail
+        - companyName
+        - developerFeaturesEnabled
+    PlanPricing:
+      type: object
+      properties:
+        configured:
+          type: boolean
+        name:
+          type: string
+        amount:
+          type: integer
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        interval:
+          type: string
+          nullable: true
+        formatted:
+          type: string
+          nullable: true
+      required:
+        - configured
+        - name
     OpenaiConversation:
       type: object
       properties:
@@ -822,8 +1007,71 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/AuthUser"
+        plan:
+          type: string
+          enum: [free, premium]
+        isPremium:
+          type: boolean
+        usage:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/UsageSnapshot"
+        billingConfigured:
+          type: boolean
       required:
         - user
+        - plan
+        - isPremium
+        - billingConfigured
+    UsageSnapshot:
+      type: object
+      properties:
+        aiMessagesUsed:
+          type: integer
+        aiMessagesLimit:
+          type: integer
+        ttsUsed:
+          type: integer
+        ttsLimit:
+          type: integer
+        resetsAt:
+          type: string
+          format: date-time
+      required:
+        - aiMessagesUsed
+        - aiMessagesLimit
+        - ttsUsed
+        - ttsLimit
+        - resetsAt
+    BillingUsageResponse:
+      type: object
+      properties:
+        plan:
+          type: string
+          enum: [free, premium]
+        isPremium:
+          type: boolean
+        usage:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/UsageSnapshot"
+        billingConfigured:
+          type: boolean
+        pricing:
+          $ref: "#/components/schemas/PlanPricing"
+      required:
+        - plan
+        - isPremium
+        - billingConfigured
+        - pricing
+    BillingCheckoutResponse:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+      required:
+        - url
     AuthSessionResponse:
       type: object
       properties:

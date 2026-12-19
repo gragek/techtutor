@@ -12,7 +12,11 @@ import * as zod from "zod";
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({
-  status: zod.string(),
+  status: zod.enum(["ok", "degraded", "error"]),
+  checks: zod.object({
+    database: zod.enum(["ok", "error"]),
+    stripe: zod.enum(["ok", "skipped", "error"]),
+  }),
 });
 
 /**
@@ -295,6 +299,18 @@ export const GetAuthMeResponse = zod.object({
       email: zod.string(),
     })
     .nullable(),
+  plan: zod.enum(["free", "premium"]),
+  isPremium: zod.boolean(),
+  usage: zod
+    .object({
+      aiMessagesUsed: zod.number(),
+      aiMessagesLimit: zod.number(),
+      ttsUsed: zod.number(),
+      ttsLimit: zod.number(),
+      resetsAt: zod.coerce.date(),
+    })
+    .nullish(),
+  billingConfigured: zod.boolean(),
 });
 
 /**
@@ -326,6 +342,72 @@ export const VerifyAuthCodeResponse = zod.object({
     id: zod.number(),
     email: zod.string(),
   }),
+});
+
+/**
+ * @summary Download account data export
+ */
+export const ExportAuthDataResponse = zod.object({}).passthrough();
+
+/**
+ * @summary Public site metadata
+ */
+export const GetSiteMetaResponse = zod.object({
+  supportEmail: zod.string(),
+  companyName: zod.string(),
+  developerFeaturesEnabled: zod.boolean(),
+});
+
+/**
+ * @summary Current plan and free-tier usage
+ */
+export const GetBillingUsageResponse = zod.object({
+  plan: zod.enum(["free", "premium"]),
+  isPremium: zod.boolean(),
+  usage: zod
+    .object({
+      aiMessagesUsed: zod.number(),
+      aiMessagesLimit: zod.number(),
+      ttsUsed: zod.number(),
+      ttsLimit: zod.number(),
+      resetsAt: zod.coerce.date(),
+    })
+    .nullish(),
+  billingConfigured: zod.boolean(),
+  pricing: zod.object({
+    configured: zod.boolean(),
+    name: zod.string(),
+    amount: zod.number().nullish(),
+    currency: zod.string().nullish(),
+    interval: zod.string().nullish(),
+    formatted: zod.string().nullish(),
+  }),
+});
+
+/**
+ * @summary Plus plan pricing from Stripe
+ */
+export const GetBillingPlanResponse = zod.object({
+  configured: zod.boolean(),
+  name: zod.string(),
+  amount: zod.number().nullish(),
+  currency: zod.string().nullish(),
+  interval: zod.string().nullish(),
+  formatted: zod.string().nullish(),
+});
+
+/**
+ * @summary Start Stripe checkout for TechTutor Plus
+ */
+export const CreateBillingCheckoutResponse = zod.object({
+  url: zod.string().url(),
+});
+
+/**
+ * @summary Open Stripe customer portal
+ */
+export const CreateBillingPortalResponse = zod.object({
+  url: zod.string().url(),
 });
 
 /**

@@ -29,6 +29,7 @@ function mapMessages(messages: OpenaiMessage[]): ChatMessage[] {
         role: m.role === "assistant" ? "assistant" : "user",
         content: m.content,
         images: images.length ? images : undefined,
+        userFeedback: m.userFeedback ?? null,
       };
     });
 }

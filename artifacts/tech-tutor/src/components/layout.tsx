@@ -1,6 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { Home, HelpCircle, BookOpen, Clock, Settings as SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CookieConsentBanner } from "@/components/cookie-consent-banner";
 import { OfflineBanner } from "@/components/offline-banner";
 import { GlobalSearch } from "@/components/global-search";
 import { InstallPrompt } from "@/components/install-prompt";
@@ -123,6 +124,8 @@ export default function Layout({ children }: LayoutProps) {
 
         <div className="flex-1 overflow-auto">{children}</div>
       </main>
+
+      <CookieConsentBanner />
 
       <nav
         className="md:hidden fixed bottom-0 left-0 right-0 border-t bg-card flex justify-around items-center p-2 pb-safe z-20"

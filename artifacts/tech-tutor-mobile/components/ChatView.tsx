@@ -3,6 +3,7 @@ import { useHeaderHeight } from "@react-navigation/elements";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getListOpenaiConversationsQueryKey,
+  submitOpenaiMessageFeedback,
   useCreateOpenaiConversation,
   type OpenaiImagePart,
 } from "@workspace/api-client-react";
@@ -26,15 +27,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TypingIndicator } from "@/components/TypingIndicator";
 import { MessageBubble } from "@/components/MessageBubble";
+import { ScamSafetyBanner } from "@/components/ScamSafetyBanner";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useColors } from "@/hooks/useColors";
 import { useSpeechInput } from "@/hooks/useSpeechInput";
 import {
   generateId,
+  getApiBaseUrl,
   streamAssistantReply,
   type AnswerMode,
   type ChatMessage,
 } from "@/lib/api";
+import { detectScamConcern } from "@/lib/scam-detection";
 
 const STARTER_QUESTIONS = [
   "How do I make the text bigger on my phone?",
@@ -102,6 +106,51 @@ export function ChatView({
     },
     [createConversation],
   );
+
+  const syncServerMessageIds = useCallback(async (convId: number) => {
+    const base = getApiBaseUrl();
+    if (!base) return;
+    try {
+      const res = await fetch(`${base}/api/openai/conversations/${convId}/messages`, {
+        credentials: "include",
+      });
+      if (!res.ok) return;
+      const serverMsgs = (await res.json()) as Array<{
+        id: number;
+        role: string;
+        userFeedback?: number | null;
+      }>;
+      const assistants = serverMsgs.filter((m) => m.role === "assistant");
+      setMessages((prev) => {
+        let aiIdx = 0;
+        return prev.map((m) => {
+          if (m.role !== "assistant") return m;
+          const sm = assistants[aiIdx++];
+          if (!sm) return m;
+          return { ...m, serverId: sm.id, userFeedback: sm.userFeedback ?? null };
+        });
+      });
+    } catch {
+      /* ignore sync failures */
+    }
+  }, []);
+
+  const sendFeedback = useCallback(async (serverId: number, rating: 1 | -1) => {
+    try {
+      await submitOpenaiMessageFeedback(
+        serverId,
+        { rating },
+        { headers: { "Content-Type": "application/json" } },
+      );
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.serverId === serverId ? { ...m, userFeedback: rating } : m,
+        ),
+      );
+    } catch {
+      Alert.alert("Could not save feedback");
+    }
+  }, []);
 
   const send = useCallback(
     async (rawText: string, image: OpenaiImagePart | null) => {
@@ -186,17 +235,26 @@ export function ChatView({
               "I wasn't able to find an answer this time. Please try asking again.",
           });
         }
-      } catch {
-        // Aborts happen when the user navigates away mid-stream; not an error.
+      } catch (err) {
         if (controller.signal.aborted) return;
         setShowTyping(false);
+        const code = (err as Error & { code?: string }).code;
+        const message =
+          code === "usage_limit_exceeded" && err instanceof Error
+            ? err.message
+            : "Sorry, something went wrong. Please check your internet connection and try again.";
+        if (code === "usage_limit_exceeded") {
+          Alert.alert("Daily limit reached", message, [
+            { text: "OK", style: "default" },
+          ]);
+          return;
+        }
         setMessages((prev) => [
           ...prev,
           {
             id: generateId("error"),
             role: "assistant",
-            content:
-              "Sorry, something went wrong. Please check your internet connection and try again.",
+            content: message,
           },
         ]);
       } finally {
@@ -207,10 +265,13 @@ export function ChatView({
           queryClient.invalidateQueries({
             queryKey: getListOpenaiConversationsQueryKey(),
           });
+          if (convIdRef.current != null) {
+            void syncServerMessageIds(convIdRef.current);
+          }
         }
       }
     },
-    [answerMode, ensureConversation, isStreaming, queryClient],
+    [answerMode, ensureConversation, isStreaming, queryClient, syncServerMessageIds],
   );
 
   useEffect(() => {
@@ -282,6 +343,10 @@ export function ChatView({
     isStreaming || (!isListening && !hasContent && !speechAvailable);
   const ordered = [...messages].reverse();
   const bottomInset = Platform.OS === "web" ? 16 : insets.bottom;
+  const scamWatchText =
+    input.trim() ||
+    [...messages].reverse().find((m) => m.role === "user")?.content ||
+    "";
 
   const composer = (
     <View
@@ -587,6 +652,7 @@ export function ChatView({
               message={item}
               fontScale={fontScale}
               ttsEnabled={ttsEnabled}
+              onFeedback={(serverId, rating) => void sendFeedback(serverId, rating)}
             />
           )}
           ListHeaderComponent={
@@ -600,6 +666,7 @@ export function ChatView({
           keyboardDismissMode="interactive"
         />
       )}
+      <ScamSafetyBanner text={scamWatchText} fontScale={fontScale} />
       {composer}
     </KeyboardAvoidingView>
   );

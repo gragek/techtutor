@@ -15,6 +15,9 @@ import {
 import { clearSessionCookie, setSessionCookie } from "../../middleware/auth";
 import { authCodeLimiter } from "../../middleware/rate-limit";
 import { sendSignInCodeEmail } from "../../lib/send-email";
+import { getBillingSnapshot } from "../../lib/billing/usage";
+import { companyName, developerFeaturesEnabled, supportEmail } from "../../lib/config";
+import { deleteUserAccount, exportUserData } from "../../lib/account-lifecycle";
 
 const router: IRouter = Router();
 
@@ -22,17 +25,43 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 router.get("/auth/me", async (req, res): Promise<void> => {
   const auth = getAuthContext(req);
+  const billing = await getBillingSnapshot(auth);
+
   if (!auth.userId) {
-    res.json({ user: null });
+    res.json({
+      user: null,
+      plan: billing.plan,
+      isPremium: billing.isPremium,
+      usage: billing.usage,
+      billingConfigured: Boolean(
+        process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_PRICE_ID?.trim(),
+      ),
+    });
     return;
   }
   const [user] = await db.select().from(users).where(eq(users.id, auth.userId));
   if (!user) {
     clearSessionCookie(res);
-    res.json({ user: null });
+    res.json({
+      user: null,
+      plan: billing.plan,
+      isPremium: billing.isPremium,
+      usage: billing.usage,
+      billingConfigured: Boolean(
+        process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_PRICE_ID?.trim(),
+      ),
+    });
     return;
   }
-  res.json({ user: { id: user.id, email: user.email } });
+  res.json({
+    user: { id: user.id, email: user.email },
+    plan: billing.plan,
+    isPremium: billing.isPremium,
+    usage: billing.usage,
+    billingConfigured: Boolean(
+      process.env.STRIPE_SECRET_KEY?.trim() && process.env.STRIPE_PRICE_ID?.trim(),
+    ),
+  });
 });
 
 router.post("/auth/request-code", authCodeLimiter, async (req, res): Promise<void> => {
@@ -125,6 +154,48 @@ router.post("/auth/verify-code", authCodeLimiter, async (req, res): Promise<void
 router.post("/auth/logout", async (req, res): Promise<void> => {
   clearSessionCookie(res);
   res.sendStatus(204);
+});
+
+router.get("/auth/export", async (req, res): Promise<void> => {
+  const auth = getAuthContext(req);
+  if (!auth.userId) {
+    res.status(401).json({ error: "Sign in to export your data.", code: "sign_in_required" });
+    return;
+  }
+  const data = await exportUserData(auth.userId);
+  if (!data) {
+    res.status(404).json({ error: "Account not found." });
+    return;
+  }
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="techtutor-export-${auth.userId}.json"`,
+  );
+  res.send(JSON.stringify(data, null, 2));
+});
+
+router.delete("/auth/account", async (req, res): Promise<void> => {
+  const auth = getAuthContext(req);
+  if (!auth.userId) {
+    res.status(401).json({ error: "Sign in to delete your account.", code: "sign_in_required" });
+    return;
+  }
+  const ok = await deleteUserAccount(auth.userId);
+  if (!ok) {
+    res.status(404).json({ error: "Account not found." });
+    return;
+  }
+  clearSessionCookie(res);
+  res.sendStatus(204);
+});
+
+router.get("/site/meta", (_req, res): void => {
+  res.json({
+    supportEmail: supportEmail(),
+    companyName: companyName(),
+    developerFeaturesEnabled: developerFeaturesEnabled(),
+  });
 });
 
 export default router;
